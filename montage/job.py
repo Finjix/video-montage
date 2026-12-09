@@ -71,7 +71,7 @@ INIT_FILES = {"temp/" + STATE, "temp/config/text_library.json"}
 
 
 def only_init(delivery: Path) -> bool:
-    """True when the delivery folder holds nothing but what init wrote, so a changed order may replace it."""
+    """True when the output folder holds nothing but what init wrote, so a changed order may replace it."""
     files = {p.relative_to(delivery).as_posix() for p in delivery.rglob("*") if p.is_file()}
     return files <= INIT_FILES
 
@@ -148,14 +148,14 @@ def init(order: dict, job_dir: Path | None = None) -> tuple[Path, dict]:
         delivery = parent / ("自动化混剪_" + datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d_%H%M%S"))
         job = delivery / "temp"
     if delivery.exists() and any(delivery.iterdir()) and not (job_dir is not None and only_init(delivery)):
-        raise FileExistsError(f"refusing a non-empty delivery folder: {delivery} (init --job-dir replaces only a job "
+        raise FileExistsError(f"refusing a non-empty output folder: {delivery} (init --job-dir replaces only a job "
                               "that has not been prepared yet)")
     job.mkdir(parents=True, exist_ok=True)
     write(job / "config/text_library.json", library)
     (job / "subtitles").mkdir(exist_ok=True)
     order = {**order, "sources": [str(p) for p in paths], "asset_root": str(asset_root), "celebrities": celebrities}
     order.pop("decisions", None)
-    state = {"delivery_dir": str(delivery), "packaged_dir": str(job / "packaged"), "job_dir": str(job),
+    state = {"delivery_dir": str(delivery), "packaged_dir": str(delivery), "job_dir": str(job),
              "order": order, "celebrities": celebrities,
              "decisions": decisions, "created": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds"),
              "sources": [{"id": f"S{i:02d}", "path": str(p), "name": p.name, "sha256": h, "size": p.stat().st_size,

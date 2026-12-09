@@ -1,4 +1,5 @@
-"""video-montage command line: prepare and package A sides, then deliver named A + B + end-card videos."""
+"""video-montage command line: cut and package celebrity 口播 montage videos (B sides, end cards and final
+names are added afterwards by gof-package)."""
 from __future__ import annotations
 
 import argparse
@@ -35,10 +36,10 @@ def cmd_init(args) -> int:
     assets = JOB.asset_inventory(Path(state["order"]["asset_root"]))
     need = -(-count // 8)
     lines = [f"job_dir: {job}", f"delivery: {state['delivery_dir']}",
-             f"sources: {len(state['sources'])}, A sides requested: {count}",
+             f"sources: {len(state['sources'])}, videos requested: {count}",
              f"asset pack: {len(assets['text_pins'])} text pins, {len(assets['disclaimers'])} disclaimer PNGs, "
              f"{len(assets['audio'])} audio files (BGM needs {need} tracks; download any shortfall with fetch-bgm)"]
-    show(lines + ["next: confirm A inputs and packaging, B assignments, end cards, final count and naming; prepare after they "
+    show(lines + ["next: confirm footage, cast, nameplates, packaging assets and the video count; prepare after they "
                   f"agree (if they change the order: init again with --job-dir {job})"])
     return 0
 
@@ -164,50 +165,23 @@ def cmd_package(args) -> int:
     result = PACKAGE.package(job, state, config)
     result.setdefault("complete", False)
     write(job / "reports/package.json", result)
-    lines = [f"packaged A: {', '.join(result['published']) or 'none'} -> {state.get('packaged_dir', state['delivery_dir'])}"]
+    lines = [f"packaged: {', '.join(result['published']) or 'none'} -> {state.get('packaged_dir', state['delivery_dir'])}"]
     if result["warnings"]:
         lines += ["notes:"] + errors_lines(result["warnings"])
     if result["errors"]:
         lines += ["problems:"] + errors_lines(result["errors"])
     elif result.get("complete"):
         sheets = job / "sheets"
-        lines.append(f"A sides ready ({len(result['published'])}); inspect {sheets}, then deliver --config <delivery.json>")
+        lines.append(f"montage videos ready ({len(result['published'])}); inspect {sheets}")
     show(lines)
     return RULE_FAILURE if result["errors"] else 0
 
 
-def cmd_deliver(args) -> int:
-    from montage.deliver_batch import deliver
-    job = args.job_dir.resolve()
-    if not args.check_only:
-        runtime.ensure("media")
-    result = deliver(job, read(args.config), args.config.resolve().parent, check_only=args.check_only)
-    if args.check_only:
-        show(f"assignments checked: {result['checked']} -> {result['output_dir']}")
-    else:
-        show([f"delivered: {len(result['files'])} -> {result['output_dir']}",
-              f"per-file inputs, hashes and audio/video checks: {job / 'reports/final-delivery.json'}"])
-    return 0
-
-
 def cmd_status(args) -> int:
-    from montage.deliver_batch import verified_delivery
     job = args.job_dir.resolve()
-    final_report = job / "reports/final-delivery.json"
-    final = read(final_report) if final_report.is_file() else {}
-    files = final.get("files", {})
-    current = final.get("complete") and all(
-        verified_delivery(entry) and (Path(final["output_dir"]) / name).is_file() for name, entry in files.items())
-    if final and not (job / "job.json").is_file():
-        show([f"delivery: {final['output_dir']}", f"files in last completed delivery: {len(files) if current else 0}",
-              "next: done" if current else "next: deliver --config <delivery.json>"])
-        return 0
     state = JOB.load(job)
     count = state["order"]["requested_outputs"]
     packaged_a = read(job / "delivery.json")["outputs"] if (job / "delivery.json").is_file() else []
-    a_hashes = {r["plan_id"]: r["sha256"] for r in packaged_a}
-    current = current and {r["plan_id"] for r in files.values()} == set(a_hashes) and all(
-        r["input_sha256"][0] == a_hashes[r["plan_id"]] for r in files.values())
     catalog = read(job / "catalog/catalog.json") if (job / "catalog/catalog.json").is_file() else None
     beats = sum(len(s["beats"]) for s in catalog["sources"]) if catalog else 0
     plan = read(job / "config/plan.json")["outputs"] if (job / "config/plan.json").is_file() else []
@@ -223,13 +197,11 @@ def cmd_status(args) -> int:
         step = "render --plan <plan.json>"
     elif len(packaged_a) < count or not packaged.get("complete", True):
         step = "package (the last run left problems: reports/package.json)" if packaged.get("errors") else "package"
-    elif not current:
-        step = "deliver --config <delivery.json> (packaged A + matched B + end card)"
     else:
         step = "done"
-    show([f"delivery: {final.get('output_dir', state['delivery_dir'])}",
+    show([f"output: {state.get('packaged_dir', state['delivery_dir'])}",
           f"catalog: {'yes' if catalog else 'no'}, beats: {beats}, plan outputs: {len(plan)}, clean videos: {clean}, "
-          f"packaged A: {len(packaged_a)}/{count}, final files in last completed delivery: {len(files) if current else 0}",
+          f"packaged: {len(packaged_a)}/{count}",
           f"decisions: {json.dumps(state.get('decisions', {}), ensure_ascii=False)}", f"next: {step}"])
     return 0
 
@@ -309,9 +281,6 @@ def main() -> None:
     command("render", cmd_render).add_argument("--plan", type=Path, required=True)
     packaging = command("package", cmd_package)
     packaging.add_argument("--config", type=Path)
-    delivery = command("deliver", cmd_deliver)
-    delivery.add_argument("--config", type=Path, required=True, help="A/B/end-card assignments and final names")
-    delivery.add_argument("--check-only", action="store_true", help="validate all assignments without encoding")
     command("status", cmd_status)
     decide = command("decide", cmd_decide)
     decide.add_argument("--key", required=True, choices=sorted(JOB.DECISIONS))

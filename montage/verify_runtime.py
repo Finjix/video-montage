@@ -13,7 +13,7 @@ ROOT = runtime.ROOT
 def verify(feature="base") -> dict:
     failures = []
     for filename in (".claude/skills/video-montage/SKILL.md", "docs/workflow.md", "docs/editing.md",
-                     "docs/packaging.md", "docs/delivery.md", "assets/runtime.json", "assets/text-library.json",
+                     "docs/packaging.md", "assets/runtime.json", "assets/text-library.json",
                      "assets/rejected-source-intervals.json", "requirements.txt", "requirements/asr.txt"):
         if not (ROOT / filename).is_file():
             failures.append(f"missing repo file: {filename}")

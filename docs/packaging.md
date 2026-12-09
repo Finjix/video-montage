@@ -1,7 +1,7 @@
 # Packaging
 
-`package` burns the subtitles and overlays into each clean celebrity A, mixes the BGM and checks the A master.
-Use [deliver](delivery.md) to append B and the end card and publish the named final.
+`package` burns the subtitles and overlays into each clean video, mixes the BGM, checks the result and publishes
+it to the job's output folder. B sides, end cards and final names are added afterwards with gof-package.
 
 ## Config (`package --config <json>`, stored as `temp/config/packaging.json`)
 
@@ -115,5 +115,5 @@ serve as music (only sound effects, for example).
 ## Loudness
 
 Voices are balanced per clip at render time. `package` sets the BGM gain so the voice stays at least 4 dB above the
-music, then corrects the packaged A mix to -18 LUFS (+/- 1 LU, true peak at most -1 dBTP).
-The final delivery stage balances the three sections and verifies the finished mix at −12 LUFS.
+music, then corrects the packaged mix to -18 LUFS (+/- 1 LU, true peak at most -1 dBTP).
+gof-package normalizes the finished A + B + end-card program to −12 LUFS.

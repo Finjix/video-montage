@@ -1,7 +1,8 @@
-"""Packaged delivery: designed subtitles, nameplates, one text pin, disclaimer and BGM over each clean video.
+"""Packaged montage videos: designed subtitles, nameplates, one text pin, disclaimer and BGM over each clean video.
 
 Each output is encoded only when its inputs changed, checked (frames, loudness, peak, clipping, voice over
-music) and then published straight into the delivery folder.
+music) and then published into the job's output folder as <plan_id>.mp4. B sides, end cards and final names
+are added afterwards by gof-package.
 """
 from __future__ import annotations
 
@@ -553,7 +554,7 @@ def package(job: Path, state: dict, config: dict) -> dict:
     for row in results:
         if row["errors"]:
             errors[row["plan_id"]] = row["errors"]
-    delivery = Path(state.get("packaged_dir", state["delivery_dir"]))  # older jobs keep their existing A paths
+    delivery = Path(state.get("packaged_dir", state["delivery_dir"]))  # older jobs keep temp/packaged
     delivery.mkdir(parents=True, exist_ok=True)
     manifest_path = job / "delivery.json"
     manifest = read(manifest_path) if manifest_path.is_file() else {"outputs": []}

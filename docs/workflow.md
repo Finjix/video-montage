@@ -6,15 +6,14 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
 
 | Command | Does | Typical time |
 | --- | --- | --- |
-| `init --work-order - [--job-dir <job_dir>]` | validates the order (JSON on stdin or a file) and the asset pack (text pins, exactly one disclaimer), listing every gap at once; creates the delivery folder and job dir and reports the asset pack. `--job-dir` of an earlier `init` replaces that job while it has not been prepared | seconds |
+| `init --work-order - [--job-dir <job_dir>]` | validates the order (JSON on stdin or a file) and the asset pack (text pins, exactly one disclaimer), listing every gap at once; creates the output folder and job dir and reports the asset pack. `--job-dir` of an earlier `init` replaces that job while it has not been prepared | seconds |
 | `prepare` | frame clock, camera cuts, speech recognition, units with clean cut points, sheets (`--fresh` recognizes again) | ~1 min per 10 sources (first use: +30-60 min of downloads) |
 | `annotate --file <json>` | applies people, speakers, transcript fixes and beats; rewrites the catalog | seconds (+ aligner load when text changed) |
 | `routes [--mix]` | cuttable clips, unusable beats with reasons, topics, joins of sampled verified routes → `reports/routes.md` | at most `--seconds` (40) |
 | `routes --joins <json> [--fresh] [--avoid <job_dir>]` | composes `config/plan-draft.json` for the whole batch from the accepted joins | 10-60 s |
 | `check --plan <json>` | exact cut frames and every rule → `reports/scripts.md` | < 1 s |
 | `render --plan <json>` | clean videos, QC, subtitle drafts, cut sheets (changed outputs only) | ~15 s per 3 videos |
-| `package [--config <json>]` | designs, encodes and checks the celebrity A masters (changed outputs only) | ~25-40 s per A, 4 in parallel |
-| `deliver --config <json> [--check-only]` | checks A/B/tail assignments and names, then encodes and verifies the named final MP4s ([delivery](delivery.md)) | depends on final duration and canvas |
+| `package [--config <json>]` | designs, encodes, checks and publishes the packaged montage videos (changed outputs only) | ~25-40 s per video, 4 in parallel |
 | `status` | what exists so far and the next step | - |
 | `decide --key K --value V --instruction "<text>"` | records a decision (the user's words, or `fallback: ...`) | - |
 | `bgm-assets`, `fetch-bgm ...` | BGM inventory and licensed downloads ([packaging](packaging.md#bgm)) | - |
@@ -31,7 +30,7 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
  "decisions": {"min_sources_per_output": {"value": 2, "instruction": "<the user's words>"}}}
 ```
 
-- `requested_outputs` counts edited A sides. Set the final variant count in the [delivery config](delivery.md).
+- `requested_outputs` counts montage videos.
 - `sources`: .mp4/.mov/.mkv with a constant frame rate from timestamp 0 (otherwise `prepare` says so: make a
   constant-frame-rate copy with FFmpeg and use that).
 - `celebrities`: every selected celebrity with a transparent 9:16 nameplate PNG; IDs look like `person:wu-yue`.
@@ -178,15 +177,14 @@ look alike.
 
 ## After `package`
 
-New jobs stage A masters in `temp/packaged/<plan_id>.mp4`. Older jobs keep their existing A paths in
-`temp/delivery.json`. `temp/sheets/<plan_id>-final.jpg` shows each nameplate in the
-middle of its window (labelled with its spot), then each settled cue.
-Resolve all A packaging errors, then run [deliver](delivery.md) for the final A + B + end-card files.
+Packaged montage videos are published as `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4` (older jobs keep
+`temp/packaged/`); `temp/delivery.json` lists them with their hashes. `temp/sheets/<plan_id>-final.jpg` shows each
+nameplate in the middle of its window (labelled with its spot), then each settled cue. Resolve all packaging errors.
+B sides, end cards (尾板/落版), whole-program loudness and final names are added afterwards with gof-package.
 
 ## Revisions and reburns
 
-- Edit, swap or replace A cuts: change the joins (`routes --joins`) or the plan, `render`, `package`, then update
-  the delivery assignments and run `deliver`. For B, tail or name changes start at `deliver`.
-- Subtitle reburn (the user edited `temp/subtitles/subtitle-<plan_id>.txt` or asks for a wording change): `package`, then `deliver`.
+- Edit, swap or replace cuts: change the joins (`routes --joins`) or the plan, `render`, then `package`.
+- Subtitle reburn (the user edited `temp/subtitles/subtitle-<plan_id>.txt` or asks for a wording change): `package`.
   Edited text that differs from the transcript is kept and noted.
 - Sources must stay where they were; if one moved, `init` a new job.

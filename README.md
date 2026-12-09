@@ -1,6 +1,6 @@
 # video-montage
 
-批量制作中文口播混剪视频的工作流（Windows 10/11 x64）。明星口播 A 面由脚本切片、对齐字幕、加包装和 BGM；每条成片再接一条完整的 B 面素材和尾板，均衡响度后按业务素材名交付。
+批量制作中文口播混剪视频的工作流（Windows 10/11 x64）。把明星口播原片切成连贯的短视频，对齐字幕、加包装和 BGM，输出混剪视频。接 B 面、拼尾板、整片响度和业务素材命名由 gof-package（`D:\project\gof-package`）完成，不在本仓库。
 
 ## 准备
 
@@ -31,19 +31,19 @@ python -m montage runtime --feature asr             # 只检查，不下载
 python -m montage runtime --feature asr --install   # 提前安装 ASR 依赖并下载模型
 python -m montage init --work-order 工单.json
 python -m montage prepare --job-dir <job_dir>
-python -m montage deliver --job-dir <job_dir> --config delivery.json --check-only
+python -m montage package --job-dir <job_dir>
 ```
 命令结果输出到 stdout，准备和下载进度输出到 stderr。退出码 `0` 表示成功，`2` 表示输入或剪辑规则错误，`3` 表示运行时故障。下载失败时先解决提示里的网络、空间或权限问题，再运行原命令；下载好的文件会复用，没下载完的文件不会当作有效资源。
 
 ## 混剪工作流
 
-明星口播 A 面依次执行 `init` → `prepare` → `annotate` → `routes` → `check` → `render` → `package`。`routes` 列出可剪的片段和通过机检的衔接，AI 判断衔接是否通顺，再用 `routes --joins` 生成整批计划。开工前核对 A 面原片、明星、名牌、文字钉、免责声明和 BGM，并确认 B 面配比、横竖版尾板、成片数量和命名。
+依次执行 `init` → `prepare` → `annotate` → `routes` → `check` → `render` → `package`。`routes` 列出可剪的片段和通过机检的衔接，AI 判断衔接是否通顺，再用 `routes --joins` 生成整批计划。开工前核对原片、明星、名牌、文字钉、免责声明、BGM 和视频数量。
 
-新任务的包装 A 面暂存在 `temp/packaged/`。已有包装 A 面可以直接从 `deliver` 开始。每条成片在 A 面结束后接一条完整的独立 B 面素材，再接指定尾板。三段分别均衡响度，整片固定按 −12 LUFS 输出。通过接缝和音频检查后，以业务素材名写入指定的成片目录。可以按成片逐条编号，也可以让同一 A 面的多个 B 版本共号。
+`package` 把包装好的混剪视频以 `<plan_id>.mp4` 写入任务的输出目录，之后交给 gof-package 接 B 面、拼尾板和命名。
 
 - 完整步骤、和用户确认的内容、默认处理和规则见 [.claude/skills/video-montage/SKILL.md](.claude/skills/video-montage/SKILL.md)。
-- 命令和工单、标注、计划的格式见 [docs/workflow.md](docs/workflow.md)；剪辑见 [docs/editing.md](docs/editing.md)；包装和 BGM 见 [docs/packaging.md](docs/packaging.md)；B 面选材、命名和交付见 [docs/delivery.md](docs/delivery.md)。
-- 任务目录：`init` 在 `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/temp` 建立任务目录（`output_root` 默认是桌面），原片、中间文件和成片都不放进仓库。
+- 命令和工单、标注、计划的格式见 [docs/workflow.md](docs/workflow.md)；剪辑见 [docs/editing.md](docs/editing.md)；包装和 BGM 见 [docs/packaging.md](docs/packaging.md)。
+- 任务目录：`init` 在 `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/temp` 建立任务目录（`output_root` 默认是桌面），原片、中间文件和输出视频都不放进仓库。
 - 资源都在 `assets/`：包装字体、花字、动画参数、名牌、人脸检测模型、文字库 `text-library.json`，以及下载清单 `runtime.json`。
 
 ## 开发与验证
