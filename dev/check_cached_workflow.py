@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skill/video-montage"
-sys.path.insert(0, str(SKILL / "scripts"))
+sys.path.insert(0, str(ROOT))
 from montage import cli, runtime
 
 
@@ -21,7 +20,7 @@ def main():
             patch.object(runtime, "models", side_effect=AssertionError("ASR models requested")), \
             patch("urllib.request.urlopen", side_effect=AssertionError("Network requested")):
         for arguments in commands:
-            with patch.object(sys, "argv", ["video_montage.py", *arguments]):
+            with patch.object(sys, "argv", ["montage", *arguments]):
                 try:
                     cli.main()
                 except SystemExit as result:

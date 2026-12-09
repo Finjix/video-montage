@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 from montage import runtime
 FFMPEG = runtime.Executable("ffmpeg")
 FFPROBE = runtime.Executable("ffprobe")

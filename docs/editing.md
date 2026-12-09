@@ -190,7 +190,7 @@ split), means dig deeper, never stop or ask. After each rung re-run `annotate` (
    complete and on the same topic, the link no stronger than "also about this". A dangling question, teaser,
    pronoun without its referent or a misplaced sign-off is a break, never a weak join. List every weak video by
    `plan_id` in the final summary.
-7. **Fallback.** If videos still lack three sources, record the fallback decision from SKILL.md and plan the rest
+7. **Fallback.** If videos still lack three sources, record the fallback decision from [SKILL.md](../.claude/skills/video-montage/SKILL.md) and plan the rest
    with two.
 
 ## Visual review

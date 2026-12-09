@@ -1,28 +1,25 @@
-"""Inspect the skill folder and selected runtime capability, without downloading anything."""
+"""Inspect the repo files and selected runtime capability, without downloading anything."""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from pathlib import Path
 
-sys.dont_write_bytecode = True
 from montage import runtime
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = runtime.ROOT
 
 
 def verify(feature="base") -> dict:
     failures = []
-    for filename in ("SKILL.md", "references/workflow.md", "references/editing.md", "references/packaging.md",
-                     "assets/runtime.json", "assets/text-library.json",
-                     "assets/rejected-source-intervals.json", "scripts/video_montage.ps1", "scripts/video_montage.cmd",
-                     "requirements/media.txt", "requirements/packaging.txt", "requirements/asr-cpu.txt",
-                     "requirements/asr-cu128.txt"):
+    for filename in (".claude/skills/video-montage/SKILL.md", "docs/workflow.md", "docs/editing.md",
+                     "docs/packaging.md", "docs/delivery.md", "assets/runtime.json", "assets/text-library.json",
+                     "assets/rejected-source-intervals.json", "requirements.txt", "requirements/build.txt",
+                     "requirements/asr-cpu.txt", "requirements/asr-cu128.txt"):
         if not (ROOT / filename).is_file():
-            failures.append(f"missing skill file: {filename}")
-    if sys.version_info[:3] != (3, 13, 15) or sys.maxsize <= 2**32:
-        failures.append("64-bit Python 3.13.15 required; use video_montage.ps1")
+            failures.append(f"missing repo file: {filename}")
+    if sys.version_info < (3, 13) or sys.maxsize <= 2**32:
+        failures.append("64-bit Python 3.13 or newer required")
     try:
         manifest = runtime.manifest()
 

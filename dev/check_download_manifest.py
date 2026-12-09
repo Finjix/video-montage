@@ -9,8 +9,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skill/video-montage"
-MANIFEST = SKILL / "assets/runtime.json"
+MANIFEST = ROOT / "assets/runtime.json"
 
 
 def check(item):
@@ -29,7 +28,7 @@ def check(item):
 
 def main():
     value = json.loads(MANIFEST.read_text())
-    archive = Path(os.environ["LOCALAPPDATA"]) / "video-montage/downloads/ffmpeg.zip"
+    archive = Path(os.environ.get("VIDEO_MONTAGE_CACHE_DIR") or ROOT / "runtime-cache") / "downloads/ffmpeg.zip"
     if archive.is_file():
         assert hashlib.file_digest(archive.open("rb"), "sha256").hexdigest() == value["ffmpeg"]["archive"]["sha256"]
         with zipfile.ZipFile(archive) as zipped:

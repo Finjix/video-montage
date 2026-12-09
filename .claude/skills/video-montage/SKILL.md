@@ -7,21 +7,23 @@ description: Produce or revise batches of Chinese 混剪 videos on Windows. Cut 
 
 ## Runtime
 
-- Windows 10/11 x64 with a local shell. `<skill_root>` is the folder that holds this file.
-- Every command: `& "<skill_root>/scripts/video_montage.cmd" <command> --job-dir <job_dir> ...`. Python, FFmpeg,
-  libraries and models download into `<skill_root>/runtime-cache` on first use; never install or build an
-  environment yourself. Results go to stdout, progress to stderr.
+- Windows 10/11 x64 with a local shell. Run everything from the repo root (the folder that holds `montage/`).
+- Every command: `.venv\Scripts\python -m montage <command> --job-dir <job_dir> ...`. The venv is set up once with
+  `python -m venv .venv` and `.venv\Scripts\python -m pip install -r requirements.txt` (Python 3.13+, 64-bit); if
+  `.venv` is missing, create it that way. Beyond that, never install packages yourself: FFmpeg, the speech models
+  and animation tables download into `runtime-cache/` on first use, and the speech libraries (PyTorch, CUDA or CPU
+  build chosen automatically) install into `.venv` on first use. Results go to stdout, progress to stderr.
 - The first `prepare` on a machine downloads about 10 GB (PyTorch, two speech models) and can take 30-60 min; it
   prints progress lines. Wait for it to finish (settle the BGM meanwhile); never inspect or poll `runtime-cache`.
 - Read the output, not the exit code (some shells report every failure as 1). `error:` or a list of problems: the
   input broke a rule; fix what it lists and run the same command again. `runtime error:` / `media error:`: fix the
-  cause it names (network, disk, a moved file) and run it again. A Python traceback is a skill bug: do not retry it
+  cause it names (network, disk, a moved file) and run it again. A Python traceback is a bug in `montage`: do not retry it
   unchanged; change the input that triggers it and name it in the final summary. Every command can be re-run and
   redoes only what changed.
-- Use the bundled commands for celebrity cutting, packaging and final assembly. Make the editorial decisions
+- Use the `montage` commands for celebrity cutting, packaging and final assembly. Make the editorial decisions
   yourself: transcript fixes, people, beats, accepted joins, packaging, B matches and names. Edit plans and
   subtitles individually and use `routes` for route generation. A supplied A that
-  still needs overlays or music can be finished with FFmpeg as described in [delivery](references/delivery.md).
+  still needs overlays or music can be finished with FFmpeg as described in [delivery](../../../docs/delivery.md).
 - Files you write (annotations, joins, plan, packaging config) are English, except speech, subtitle text and the
   batch's original naming fields and editorial evidence. Reply
   to the user in the user's language.
@@ -44,10 +46,10 @@ default below, carry on, and report it in the final summary.
 
 | Situation | Default |
 | --- | --- |
-| Unclear speech | the most likely words from context, the scene and `<skill_root>/assets/text-library.json` |
+| Unclear speech | the most likely words from context, the scene and `assets/text-library.json` |
 | Who is on screen | judge from the sheets (folder names are only a hint); tag doubtful shots so they are not planned |
-| Too few coherent routes for the count, or a registered celebrity in no video | work down the ladder in [editing](references/editing.md#reaching-the-count) |
-| Too few BGM tracks in the pack | download licensed tracks yourself ([packaging](references/packaging.md#bgm)) |
+| Too few coherent routes for the count, or a registered celebrity in no video | work down the ladder in [editing](../../../docs/editing.md#reaching-the-count) |
+| Too few BGM tracks in the pack | download licensed tracks yourself ([packaging](../../../docs/packaging.md#bgm)) |
 | BGM downloads fail from at least three different sources | `decide --key bgm_repetition --value true --instruction "fallback: <sources tried>"` |
 | The ladder is exhausted and videos still lack three sources | `decide --key min_sources_per_output --value 2 --instruction "fallback: <why>"` for the rest |
 | Layout, nameplate spot, text pin, entrance or font choice | the packaging defaults, adjusted only after looking at the sheets |
@@ -61,8 +63,8 @@ For supplied A sides, start by checking their existing subtitles, warning, BGM a
 reference. Complete any requested A packaging once per A, then go straight to step 7. Use steps 1–6 to create
 new celebrity A cuts (17–30 s, 1440×2560, 60 fps). This duration applies to A alone.
 
-See [workflow](references/workflow.md) for commands, [editing](references/editing.md) for the A cuts and
-[packaging](references/packaging.md) for the celebrity A overlays and BGM.
+See [workflow](../../../docs/workflow.md) for commands, [editing](../../../docs/editing.md) for the A cuts and
+[packaging](../../../docs/packaging.md) for the celebrity A overlays and BGM.
 
 1. `init --work-order -` (JSON on stdin) creates `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/temp`, the job dir. Then
    send the confirmation message ([talking to the user](#talking-to-the-user)) and wait for the user's answer.
@@ -83,7 +85,7 @@ See [workflow](references/workflow.md) for commands, [editing](references/editin
 6. `package [--config]` makes the packaged A sides. Look at the packaged sheets; adjust the config
    and re-run when a nameplate or layout covers a face or a cue reads badly.
 7. Match each A ending to the opening of a standalone B file. Use the entire B, append the end card for its
-   layout and give each variant its final material name. Follow [B selection, three-part loudness and naming](references/delivery.md). Run
+   layout and give each variant its final material name. Follow [B selection, three-part loudness and naming](../../../docs/delivery.md). Run
    `deliver --config <file> --check-only`, then `deliver --config <file>`. Final integrated loudness is fixed at
    **−12 LUFS**. Check both seams, the decoded audio readings and the expected number and grouping of named files.
 8. Report final count and folder, B split, segment and whole-program loudness, any approximate series matches or

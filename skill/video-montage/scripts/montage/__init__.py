@@ -1,1 +1,0 @@
-"""Video montage skill package."""

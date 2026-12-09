@@ -1,6 +1,7 @@
 import concurrent.futures
 import hashlib
 import http.server
+import importlib.metadata
 import json
 import os
 import subprocess
@@ -135,15 +136,30 @@ class Downloads(unittest.TestCase):
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
     def test_dependency_receipt_reuses_unicode_python_path(self):
-        python = self.root / "中文 路径/python.exe"
-        versions = runtime.FEATURES["media"]
-        with patch.object(sys, "executable", str(python)), patch.object(sys, "prefix", str(python.parent)), \
-                patch.object(runtime, "uv", return_value=self.root / "uv.exe"), \
+        python = self.root / "中文 路径/Scripts/python.exe"
+        versions = runtime.FEATURES["build"]
+        with patch.object(sys, "executable", str(python)), patch.object(sys, "prefix", str(python.parent.parent)), \
+                patch.object(sys, "base_prefix", str(self.root / "base")), \
                 patch("subprocess.run", return_value=Mock(returncode=0)) as installer, \
                 patch("importlib.metadata.version", side_effect=lambda name: versions[name]):
-            runtime.ensure("media")
-            runtime.ensure("media")
+            runtime.ensure("build")
+            runtime.ensure("build")
         self.assertEqual(installer.call_count, 1)
+        command = installer.call_args.args[0]
+        self.assertEqual(command[:4], [str(python), "-m", "pip", "install"])
+        self.assertIn("--require-hashes", command)
+
+    def test_on_demand_install_refuses_system_python(self):
+        with patch.object(sys, "base_prefix", sys.prefix), patch("subprocess.run", side_effect=AssertionError), \
+                patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
+            with self.assertRaisesRegex(runtime.RuntimeFailure, "virtual environment"):
+                runtime.ensure("build")
+
+    def test_media_packages_come_from_requirements(self):
+        with patch("subprocess.run", side_effect=AssertionError), \
+                patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
+            with self.assertRaisesRegex(runtime.RuntimeFailure, "requirements.txt"):
+                runtime.ensure("packaging")
 
 
 class Devices(unittest.TestCase):
@@ -175,11 +191,11 @@ class Devices(unittest.TestCase):
 
 
 class Boundaries(unittest.TestCase):
-    def test_cache_defaults_to_skill_directory(self):
+    def test_cache_defaults_to_repo_directory(self):
         with patch.dict(os.environ, {"VIDEO_MONTAGE_CACHE_DIR": ""}):
             self.assertEqual(runtime.cache(), (runtime.ROOT / "runtime-cache").resolve())
 
-    def test_cache_can_be_overridden_inside_skill(self):
+    def test_cache_can_be_overridden(self):
         with patch.dict(os.environ, {"VIDEO_MONTAGE_CACHE_DIR": str(runtime.ROOT / "cache")}):
             self.assertEqual(runtime.cache(), (runtime.ROOT / "cache").resolve())
 
@@ -197,7 +213,7 @@ sys.meta_path.insert(0,Deny())
 from montage import plan, cli
 assert plan.MIN_FRAMES == 1020
 '''
-        result = subprocess.run([sys.executable, "-B", "-c", code], env={**os.environ, "PYTHONPATH": str(runtime.ROOT / "scripts")}, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, "-B", "-c", code], env={**os.environ, "PYTHONPATH": str(runtime.ROOT)}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_lazy_binary_import_does_not_download(self):
@@ -207,12 +223,18 @@ assert plan.MIN_FRAMES == 1020
 
     def test_runtime_error_uses_exit_three(self):
         from montage import cli
-        with patch.object(sys, "argv", ["video_montage.py", "prepare", "--job-dir", "unused"]), patch.object(runtime, "ensure", side_effect=runtime.RuntimeFailure("test failure")):
+        with patch.object(sys, "argv", ["montage", "prepare", "--job-dir", "unused"]), patch.object(runtime, "ensure", side_effect=runtime.RuntimeFailure("test failure")):
             with self.assertRaises(SystemExit) as outcome:
                 cli.main()
         self.assertEqual(outcome.exception.code, 3)
 
-    def test_skill_folder(self):
-        import check_skill
-        files = check_skill.validate()
-        self.assertLess(sum(p.stat().st_size for p in files), 10 * 1024**2)
+    def test_python_m_montage_entry_point(self):
+        result = subprocess.run([sys.executable, "-B", "-m", "montage", "--help"], cwd=runtime.ROOT,
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("python -m montage", result.stdout)
+
+    def test_repo_files_present(self):
+        from montage.verify_runtime import verify
+        report = verify("base")
+        self.assertFalse([f for f in report["failures"] if f.startswith(("missing repo file", "unregistered"))], report)

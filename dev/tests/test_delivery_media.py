@@ -10,7 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 
 if not importlib.util.find_spec("numpy") or not importlib.util.find_spec("PIL"):
-    raise unittest.SkipTest("requires the managed media environment")
+    raise unittest.SkipTest("requires .venv with requirements.txt installed")
 
 import numpy as np
 from montage import runtime

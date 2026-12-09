@@ -1,10 +1,12 @@
 .*/
+!/.claude/
 __pycache__/
 *.pyc
+.venv/
 /dist/
 /dev/smoke/latest.json
 # Runtime downloads stay local and must not be committed.
-/skill/video-montage/runtime-cache/
-/skill/video-montage/assets/dependencies/
-/skill/video-montage/assets/packaging/animations/parameters/*.npz
+/runtime-cache/
+/assets/dependencies/
+/assets/packaging/animations/parameters/*.npz
 *.partial

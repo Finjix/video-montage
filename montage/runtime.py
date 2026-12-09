@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import base64
 import http.client
 import importlib
 import importlib.metadata
@@ -12,7 +11,6 @@ import re
 import shutil
 import subprocess
 import sys
-import sysconfig
 import threading
 import time
 import urllib.error
@@ -21,7 +19,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "assets/runtime.json"
 FEATURES = {"build": {"setuptools": "81.0.0", "wheel": "0.45.1", "packaging": "26.3"},
             "media": {"numpy": "2.5.3", "Pillow": "12.3.0"},
@@ -180,60 +178,16 @@ def device() -> str:
     return "cpu"
 
 
-def uv() -> Path:
-    path = cache() / "bootstrap/uv-0.13.4/uv.exe"
-    if not path.is_file():
-        raise RuntimeFailure("Start with scripts/video_montage.ps1 to prepare uv and Python")
-    return path
-
-
-def adopt_torch(version: str):
-    """Reuse the migrated CUDA installation after verifying every RECORD hash.
-
-    A cold install still uses the pinned upstream wheel. Existing users avoid a multi-GB
-    download when the exact distribution is already available in their private cache.
-    """
-    source = cache() / "migration/python/Lib/site-packages"
-    target = Path(sysconfig.get_path("purelib")).resolve()
-    if source.resolve() == target or not source.is_dir():
-        return
-    try:
-        if importlib.metadata.version("torch") == version:
-            return
-    except importlib.metadata.PackageNotFoundError:
-        pass
-    distribution = next((d for d in importlib.metadata.distributions(path=[str(source)])
-                         if d.metadata["Name"].lower() == "torch" and d.version == version), None)
-    if distribution is None:
-        return
-    files = []
-    note(f"verifying migrated torch {version} before reuse")
-    for entry in distribution.files or []:
-        path = Path(distribution.locate_file(entry)).resolve()
-        if source.resolve() not in path.parents:
-            continue  # Console wrappers are not needed by inference.
-        if not path.is_file() or (entry.size is not None and path.stat().st_size != entry.size):
-            note("migrated torch is incomplete; downloading the pinned wheel instead")
-            return
-        if entry.hash:
-            with path.open("rb") as stream:
-                actual = base64.urlsafe_b64encode(hashlib.file_digest(stream, entry.hash.mode).digest()).rstrip(b"=").decode()
-            if actual != entry.hash.value:
-                note("migrated torch checksum mismatch; downloading the pinned wheel instead")
-                return
-        files.append((entry, path))
-    if not files:
-        return
-    note(f"reusing verified torch {version} from the migrated cache")
-    result = subprocess.run([str(uv()), "pip", "uninstall", "--python", sys.executable, "torch"],
-                            stdout=sys.stderr, stderr=sys.stderr)
-    if result.returncode:
-        raise RuntimeFailure("Cannot replace the private PyTorch installation; retry the command")
-    for entry, path in sorted(files, key=lambda item: ".dist-info" in str(item[0])):
-        destination = target / entry
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, destination)
-    importlib.invalidate_caches()
+def missing_packages(feature: str) -> list[str]:
+    missing = []
+    for package, version in FEATURES[feature].items():
+        try:
+            actual = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            actual = None
+        if actual != version:
+            missing.append(f"{package}=={version}")
+    return missing
 
 
 def ensure(feature: str):
@@ -241,6 +195,12 @@ def ensure(feature: str):
         return
     if feature not in FEATURES:
         raise RuntimeFailure(f"Unknown runtime feature: {feature}")
+    if feature in ("media", "packaging"):
+        # Installed with the venv from requirements.txt, never on demand.
+        if missing := missing_packages(feature):
+            raise RuntimeFailure(f"Missing Python packages ({', '.join(missing)}); run "
+                                 r".venv\Scripts\python -m pip install -r requirements.txt from the repo root")
+        return
     if feature == "asr":
         ensure("media")
         ensure("build")
@@ -253,7 +213,7 @@ def ensure(feature: str):
     def installed() -> bool:
         try:
             return (json.loads(receipt.read_text(encoding="utf-8")) == stamp
-                    and all(importlib.metadata.version(package) == version for package, version in FEATURES[feature].items())
+                    and not missing_packages(feature)
                     and (not selected or importlib.metadata.version("torch") == f"2.11.0+{selected}"))
         except (OSError, ValueError, importlib.metadata.PackageNotFoundError):
             return False
@@ -263,25 +223,21 @@ def ensure(feature: str):
     with locked("packages-" + sys.prefix):
         if installed():
             return
-        if cache() not in Path(sys.executable).resolve().parents:
-            raise RuntimeFailure("Use scripts/video_montage.ps1; dependencies are only installed into the private cache")
+        if sys.prefix == sys.base_prefix:
+            raise RuntimeFailure(r"Run with .venv\Scripts\python from the repo root; "
+                                 "on-demand dependencies are only installed into a virtual environment")
+        if os.environ.get("VIDEO_MONTAGE_OFFLINE") == "1":
+            raise RuntimeFailure(f"{name} dependencies are not installed; retry online")
         note(f"preparing {name} dependencies" + (" (PyTorch is about 2.6 GB: allow 10-30 min on first use)" if selected else ""))
-        if selected:
-            adopt_torch(f"2.11.0+{selected}")
-        command = [str(uv()), "pip", "install", "--python", sys.executable, "--require-hashes",
+        command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--require-hashes",
                    "-r", str(lock)]
         if selected:
-            # sox is pure Python but publishes only an sdist. Its build tools are pinned above.
-            command += ["--no-build-isolation"]
+            # sox is pure Python but publishes only an sdist. Its build tools are pinned in build.txt.
+            command += ["--no-build-isolation",
+                        "--extra-index-url", f"https://download.pytorch.org/whl/{selected}"]
         else:
             command += ["--only-binary", ":all:"]
-        if os.environ.get("VIDEO_MONTAGE_OFFLINE") == "1":
-            command += ["--offline"]
-        if selected:
-            command += ["--index", f"https://download.pytorch.org/whl/{selected}",
-                        "--index-strategy", "unsafe-best-match"]
-        env = {**os.environ, "UV_CACHE_DIR": str(cache() / "uv-cache")}
-        # uv shows no progress without a terminal: a heartbeat says the setup is still alive.
+        # pip shows no progress without a terminal: a heartbeat says the setup is still alive.
         done = threading.Event()
 
         def heartbeat(started=time.monotonic()):
@@ -289,7 +245,7 @@ def ensure(feature: str):
                 note(f"still preparing {name} dependencies ({(time.monotonic() - started) / 60:.0f} min)")
         threading.Thread(target=heartbeat, daemon=True).start()
         try:
-            result = subprocess.run(command, stdout=sys.stderr, stderr=sys.stderr, env=env)
+            result = subprocess.run(command, stdout=sys.stderr, stderr=sys.stderr)
         finally:
             done.set()
         if result.returncode:

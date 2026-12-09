@@ -273,7 +273,7 @@ def cmd_runtime(args) -> int:
             runtime.prefetch_animations(("bounce_up", "ice_drift", "shout_wave"))
         if args.feature == "asr":
             runtime.models()
-    from verify_runtime import verify
+    from montage.verify_runtime import verify
     report = verify(args.feature)
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["decision"] == "pass" else 3
@@ -282,7 +282,7 @@ def cmd_runtime(args) -> int:
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m montage", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     def command(name, handler, job=True):

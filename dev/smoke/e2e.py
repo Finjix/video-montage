@@ -1,6 +1,6 @@
 """Three-output integration check using local footage; outputs stay outside the repository.
 
-Run with the managed Python: e2e.py [--job-dir existing/temp] [--prepare-only].
+Run from the repo root with .venv/Scripts/python: dev/smoke/e2e.py [--job-dir existing/temp] [--prepare-only].
 The generated annotations/plans are test fixtures, not editorial approval of the footage.
 """
 from __future__ import annotations
@@ -18,8 +18,7 @@ sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "skill/video-montage"
-sys.path.insert(0, str(SKILL / "scripts"))
+sys.path.insert(0, str(ROOT))
 from montage import runtime
 from montage.common import read, write, run, FFMPEG
 
@@ -31,7 +30,7 @@ PEOPLE = [("person:wu-yue", "吴樾"), ("person:lin-zi-cong", "林子聪"), ("pe
 
 
 def step(*args):
-    result = subprocess.run([sys.executable, "-B", str(SKILL / "scripts/video_montage.py"), *map(str, args)],
+    result = subprocess.run([sys.executable, "-B", "-m", "montage", *map(str, args)], cwd=ROOT,
                             capture_output=True, text=True, encoding="utf-8")
     print(result.stdout, flush=True)
     if result.returncode:

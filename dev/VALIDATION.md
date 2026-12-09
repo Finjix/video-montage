@@ -1,17 +1,18 @@
 # Verification log
 
-Newest entries last. Entries before 2026-11 describe the skill when it shipped as a Codex plugin (`plugin/`,
-`dev/build_plugin.py`, -23 LUFS); it is now the standard skill in `skill/video-montage/`, checked with
-`python dev/check_skill.py`. Reproduce:
+Newest entries last. Entries before 2026-11 describe the tool when it shipped as a Codex plugin (`plugin/`,
+`dev/build_plugin.py`, -23 LUFS); entries from 2026-11 to 2026-12 describe it as a distributable Agent Skill
+(`skill/video-montage/`, private Python launcher, `dev/check_skill.py`, `dev/test_bootstrap.py`). It is now a
+repo-local workflow: the `montage` package at the repo root, run with `.venv\Scripts\python -m montage`, and the
+project skill `.claude/skills/video-montage/SKILL.md`. Reproduce from the repo root:
 
 ```powershell
-& ./skill/video-montage/scripts/video_montage.cmd runtime --feature packaging --install
-# Use the private environment's Python so the optional inference fallback tests run.
-& ./skill/video-montage/runtime-cache/environment/Scripts/python.exe -B dev/run_tests.py
-python -B dev/test_bootstrap.py
-python -B dev/check_skill.py
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m montage runtime --feature packaging --install
+.venv\Scripts\python -B dev/run_tests.py
 # Requires the repository's local .素材 folder and the asr feature; creates outputs outside the repository.
-& ./skill/video-montage/runtime-cache/environment/Scripts/python.exe -B dev/smoke/e2e.py
+.venv\Scripts\python -B dev/smoke/e2e.py
 ```
 
 ## 2026-10-21 plugin 0.2.0
@@ -64,3 +65,13 @@ Verified on Windows x64.
   (66 files, 7.3 MB); `dev/check_download_manifest.py` verified every pinned model file and the FFmpeg archive; the
   pinned animation tables at commit 31afb920 answer on raw.githubusercontent.com.
 - Not run: `dev/smoke/e2e.py` on real footage (no runtime cache on this machine; it needs the ~10 GB ASR download).
+
+## 2026-12-09 repo-local workflow
+
+- Converted from a distributable skill to a repo-local workflow: `montage/` at the repo root (`python -m montage`),
+  `assets/`, `docs/`, `.claude/skills/video-montage/SKILL.md`. The `.cmd`/`.ps1` launcher, the uv and private
+  Python bootstrap, `dev/check_skill.py` and `dev/test_bootstrap.py` were removed. NumPy, Pillow and OpenCV come
+  from `requirements.txt`; the ASR libraries still install on first use, now with `pip --require-hashes` into the
+  running venv. FFmpeg, models and animation tables download into `runtime-cache/` at the repo root.
+- 123 regression tests pass under `.venv` (Python 3.14.10); `runtime --feature packaging` passes against the moved
+  cache. Not run: the ASR install and `dev/smoke/e2e.py`.
