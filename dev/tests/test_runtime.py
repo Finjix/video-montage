@@ -88,7 +88,10 @@ class Downloads(unittest.TestCase):
 
     def test_corruption_after_receipt_is_repaired(self):
         runtime.fetch(self.path, self.spec)
+        stamp = self.path.stat().st_mtime_ns
         self.path.write_bytes(b"x" * len(self.body))
+        # A same-size rewrite can land in the same mtime tick; corruption in the field changes the mtime.
+        os.utime(self.path, ns=(stamp + 1_000_000_000, stamp + 1_000_000_000))
         runtime.fetch(self.path, self.spec)
         self.assertEqual(self.path.read_bytes(), self.body)
         self.assertEqual(len(self.hits), 2)
