@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from montage import runtime
 
 
-@unittest.skipUnless(importlib.util.find_spec("numpy"), "Run with .venv (requirements.txt installed)")
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "requires requirements.txt installed in the system Python")
 class InferenceFallback(unittest.TestCase):
     def modules(self, fail_gpu=True):
         cuda = Mock()

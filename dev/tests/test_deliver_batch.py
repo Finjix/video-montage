@@ -9,7 +9,7 @@ from montage.common import digest, sha, write
 from montage.deliver_batch import deliver, verified_delivery
 
 
-@unittest.skipUnless(importlib.util.find_spec("numpy"), "requires .venv with requirements.txt installed")
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "requires requirements.txt installed in the system Python")
 class DeliverBatch(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="vm-deliver-")

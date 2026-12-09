@@ -1,4 +1,6 @@
-"""On-demand, verified runtime downloads. Importing this module never installs anything."""
+"""System Python packages, FFmpeg on PATH, and verified downloads of models and animation tables.
+
+Importing this module never installs anything."""
 from __future__ import annotations
 
 import hashlib
@@ -15,17 +17,18 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "assets/runtime.json"
-FEATURES = {"build": {"setuptools": "81.0.0", "wheel": "0.45.1", "packaging": "26.3"},
-            "media": {"numpy": "2.5.3", "Pillow": "12.3.0"},
-            "packaging": {"numpy": "2.5.3", "Pillow": "12.3.0", "opencv-python": "5.0.0.93"},
-            "asr": {"qwen-asr": "0.0.6", "transformers": "4.57.6", "accelerate": "1.12.0",
-                    "huggingface-hub": "0.36.2"}}
+# Import name -> distribution, per feature. Everything lives in the system Python.
+FEATURES = {"media": {"numpy": "numpy", "PIL": "Pillow"},
+            "packaging": {"numpy": "numpy", "PIL": "Pillow", "cv2": "opencv-python-headless"},
+            "asr": {"numpy": "numpy", "PIL": "Pillow", "qwen_asr": "qwen-asr", "transformers": "transformers",
+                    "accelerate": "accelerate", "huggingface_hub": "huggingface-hub", "torch": "torch"}}
+TORCH = "2.11.0"
+PIP_INSTALL = "python -m pip install -r requirements.txt"
 
 
 class RuntimeFailure(RuntimeError):
@@ -179,15 +182,8 @@ def device() -> str:
 
 
 def missing_packages(feature: str) -> list[str]:
-    missing = []
-    for package, version in FEATURES[feature].items():
-        try:
-            actual = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            actual = None
-        if actual != version:
-            missing.append(f"{package}=={version}")
-    return missing
+    import importlib.util
+    return [dist for module, dist in FEATURES[feature].items() if importlib.util.find_spec(module) is None]
 
 
 def ensure(feature: str):
@@ -196,97 +192,46 @@ def ensure(feature: str):
     if feature not in FEATURES:
         raise RuntimeFailure(f"Unknown runtime feature: {feature}")
     if feature in ("media", "packaging"):
-        # Installed with the venv from requirements.txt, never on demand.
         if missing := missing_packages(feature):
-            raise RuntimeFailure(f"Missing Python packages ({', '.join(missing)}); run "
-                                 r".venv\Scripts\python -m pip install -r requirements.txt from the repo root")
+            raise RuntimeFailure(f"Missing Python packages ({', '.join(missing)}); run {PIP_INSTALL} from the repo root")
         return
-    if feature == "asr":
-        ensure("media")
-        ensure("build")
-    selected = device() if feature == "asr" else None
-    name = f"asr-{selected}" if selected else feature
-    lock = ROOT / "requirements" / f"{name}.txt"
-    stamp = {"lock": checksum(lock), "python": sys.executable}
-    receipt = cache() / "installed" / (hashlib.sha256(sys.executable.encode()).hexdigest() + f"-{name}.json")
-
-    def installed() -> bool:
-        try:
-            return (json.loads(receipt.read_text(encoding="utf-8")) == stamp
-                    and not missing_packages(feature)
-                    and (not selected or importlib.metadata.version("torch") == f"2.11.0+{selected}"))
-        except (OSError, ValueError, importlib.metadata.PackageNotFoundError):
-            return False
-    # An installed feature never waits for the lock: another command may be installing PyTorch for many minutes.
-    if installed():
+    ensure("media")
+    if not missing_packages("asr"):
         return
-    with locked("packages-" + sys.prefix):
-        if installed():
+    with locked("packages-asr"):
+        importlib.invalidate_caches()
+        if not missing_packages("asr"):
             return
-        if sys.prefix == sys.base_prefix:
-            raise RuntimeFailure(r"Run with .venv\Scripts\python from the repo root; "
-                                 "on-demand dependencies are only installed into a virtual environment")
         if os.environ.get("VIDEO_MONTAGE_OFFLINE") == "1":
-            raise RuntimeFailure(f"{name} dependencies are not installed; retry online")
-        note(f"preparing {name} dependencies" + (" (PyTorch is about 2.6 GB: allow 10-30 min on first use)" if selected else ""))
-        command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--require-hashes",
-                   "-r", str(lock)]
-        if selected:
-            # sox is pure Python but publishes only an sdist. Its build tools are pinned in build.txt.
-            command += ["--no-build-isolation",
-                        "--extra-index-url", f"https://download.pytorch.org/whl/{selected}"]
-        else:
-            command += ["--only-binary", ":all:"]
+            raise RuntimeFailure("ASR dependencies are not installed; retry online")
+        selected = device()
+        note(f"installing ASR dependencies into the system Python ({selected}; PyTorch is about 2.6 GB: "
+             "allow 10-30 min on first use)")
+        command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+                   "-r", str(ROOT / "requirements" / "asr.txt"), f"torch=={TORCH}+{selected}",
+                   "--extra-index-url", f"https://download.pytorch.org/whl/{selected}"]
         # pip shows no progress without a terminal: a heartbeat says the setup is still alive.
         done = threading.Event()
 
         def heartbeat(started=time.monotonic()):
             while not done.wait(60):
-                note(f"still preparing {name} dependencies ({(time.monotonic() - started) / 60:.0f} min)")
+                note(f"still installing ASR dependencies ({(time.monotonic() - started) / 60:.0f} min)")
         threading.Thread(target=heartbeat, daemon=True).start()
         try:
             result = subprocess.run(command, stdout=sys.stderr, stderr=sys.stderr)
         finally:
             done.set()
         if result.returncode:
-            raise RuntimeFailure(f"Dependency setup failed ({name}); retry the original command")
+            raise RuntimeFailure("ASR dependency setup failed; retry the original command")
         importlib.invalidate_caches()
-        save(receipt, stamp)
-
-
-_BINARIES: dict[tuple[str, str], Path] = {}
 
 
 def binary(name: str) -> Path:
-    """Verified FFmpeg tool; checked once per process, not on every command."""
-    known = _BINARIES.get((str(cache()), name))
-    if known is not None and known.is_file():
-        return known
-    spec = manifest()["ffmpeg"]
-    folder = cache() / "tools" / f"ffmpeg-{spec['version']}"
-    target = folder / f"{name}.exe"
-    with locked("ffmpeg"):
-        files = spec["files"]
-        if all(valid(folder / filename, item) for filename, item in files.items()):
-            _BINARIES[(str(cache()), name)] = target
-            return target
-        archive = fetch(cache() / "downloads" / "ffmpeg.zip", spec["archive"])
-        with zipfile.ZipFile(archive) as zipped:
-            for filename, item in files.items():
-                if valid(folder / filename, item):
-                    continue
-                member = next((v for v in zipped.infolist() if v.filename.endswith("/bin/" + filename)), None)
-                if member is None:
-                    raise RuntimeFailure(f"FFmpeg archive missing {filename}")
-                folder.mkdir(parents=True, exist_ok=True)
-                partial = folder / (filename + ".partial")
-                with zipped.open(member) as source, partial.open("wb") as dest:
-                    shutil.copyfileobj(source, dest)
-                os.replace(partial, folder / filename)
-                if not valid(folder / filename, item):
-                    raise RuntimeFailure(f"FFmpeg checksum mismatch: {filename}")
-        _BINARIES[(str(cache()), name)] = target
-        return target
+    """FFmpeg tool from the system PATH."""
+    found = shutil.which(name)
+    if not found:
+        raise RuntimeFailure(f"{name} not found on PATH; install FFmpeg system-wide and add its bin folder to PATH")
+    return Path(found)
 
 
 class Executable(os.PathLike):
@@ -354,23 +299,22 @@ def status(feature="base") -> dict:
     """Inspect only: no network, no import of optional libraries, no cache writes."""
     value = manifest()
     packages = {}
-    requested = dict(FEATURES.get(feature, {}))
-    if feature == "asr":
-        requested.update(FEATURES["media"], torch=f"2.11.0+{device()}")
-    for package, expected in requested.items():
+    for module, dist in FEATURES.get(feature, {}).items():
         try:
-            actual = importlib.metadata.version(package)
+            version = importlib.metadata.version(dist)
         except importlib.metadata.PackageNotFoundError:
-            actual = None
-        packages[package] = {"version": actual, "expected": expected}
-    missing = [name for name, row in packages.items() if row["version"] != row["expected"]]
-    if feature in ("media", "packaging", "asr"):
-        folder = cache() / "tools" / f"ffmpeg-{value['ffmpeg']['version']}"
-        missing += [name for name, spec in value["ffmpeg"]["files"].items()
-                    if not valid(folder / name, spec, remember=False)]
+            version = None
+        packages[dist] = {"version": version}
+    missing = missing_packages(feature) if feature in FEATURES else []
+    tools = {}
+    if feature in FEATURES:
+        for name in ("ffmpeg", "ffprobe"):
+            tools[name] = shutil.which(name)
+            if not tools[name]:
+                missing.append(name)
     if feature == "asr":
         for name, spec in value["models"].items():
             missing += [f"{name}/{file}" for file, item in spec["files"].items()
                         if not valid(cache() / "models" / name / file, item, remember=False)]
     return {"feature": feature, "cache_dir": str(cache()), "python": sys.executable,
-            "packages": packages, "missing": missing}
+            "packages": packages, "tools": tools, "missing": missing}

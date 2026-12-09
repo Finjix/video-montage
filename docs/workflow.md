@@ -1,6 +1,6 @@
 # Commands and file formats
 
-All commands: `.venv\Scripts\python -m montage <command> --job-dir <job_dir>`, run from the repo root. Times
+All commands: `python -m montage <command> --job-dir <job_dir>`, run from the repo root. Times
 assume a warm runtime cache; the first use of a feature adds its download (`runtime --feature base|media|packaging|asr [--install]`
 inspects or prefetches it; it needs no job). Long commands print progress lines on stderr: wait for them.
 

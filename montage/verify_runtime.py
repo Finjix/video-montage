@@ -14,8 +14,7 @@ def verify(feature="base") -> dict:
     failures = []
     for filename in (".claude/skills/video-montage/SKILL.md", "docs/workflow.md", "docs/editing.md",
                      "docs/packaging.md", "docs/delivery.md", "assets/runtime.json", "assets/text-library.json",
-                     "assets/rejected-source-intervals.json", "requirements.txt", "requirements/build.txt",
-                     "requirements/asr-cpu.txt", "requirements/asr-cu128.txt"):
+                     "assets/rejected-source-intervals.json", "requirements.txt", "requirements/asr.txt"):
         if not (ROOT / filename).is_file():
             failures.append(f"missing repo file: {filename}")
     if sys.version_info < (3, 13) or sys.maxsize <= 2**32:

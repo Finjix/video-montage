@@ -8,11 +8,12 @@ description: Produce or revise batches of Chinese 混剪 videos on Windows. Cut 
 ## Runtime
 
 - Windows 10/11 x64 with a local shell. Run everything from the repo root (the folder that holds `montage/`).
-- Every command: `.venv\Scripts\python -m montage <command> --job-dir <job_dir> ...`. The venv is set up once with
-  `python -m venv .venv` and `.venv\Scripts\python -m pip install -r requirements.txt` (Python 3.13+, 64-bit); if
-  `.venv` is missing, create it that way. Beyond that, never install packages yourself: FFmpeg, the speech models
-  and animation tables download into `runtime-cache/` on first use, and the speech libraries (PyTorch, CUDA or CPU
-  build chosen automatically) install into `.venv` on first use. Results go to stdout, progress to stderr.
+- Every command: `python -m montage <command> --job-dir <job_dir> ...` with the system Python (64-bit, 3.13+) and
+  the system FFmpeg/FFprobe on PATH; no virtual environment. Packages are installed system-wide once with
+  `python -m pip install -r requirements.txt`; if one is missing, install it that way. Beyond that, never install
+  packages yourself: the speech libraries (PyTorch, CUDA or CPU build chosen automatically) install into the system
+  Python on first use, and the speech models and animation tables download into `runtime-cache/`. Results go to
+  stdout, progress to stderr.
 - The first `prepare` on a machine downloads about 10 GB (PyTorch, two speech models) and can take 30-60 min; it
   prints progress lines. Wait for it to finish (settle the BGM meanwhile); never inspect or poll `runtime-cache`.
 - Read the output, not the exit code (some shells report every failure as 1). `error:` or a list of problems: the

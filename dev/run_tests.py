@@ -1,4 +1,4 @@
-"""Regression tests; run with .venv/Scripts/python so the media tests are included."""
+"""Regression tests; install requirements.txt into the system Python so the media tests are included."""
 import sys
 import unittest
 from pathlib import Path

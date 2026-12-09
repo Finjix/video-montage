@@ -4,33 +4,34 @@
 
 ## 准备
 
-```
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-```
-需要 64 位 Python 3.13 或更新版本。其余依赖在首次用到时自动下载并校验 SHA-256，不用手动安装：
+运行环境和依赖都用系统级的，不建虚拟环境：
 
-| 使用功能 | 自动准备 |
+- 64 位 Python 3.13 或更新版本（`python` 在 PATH 中），在仓库根目录装一次依赖：`python -m pip install -r requirements.txt`。
+- FFmpeg / FFprobe 装在系统里并加入 PATH。
+
+其余按需准备，不用手动安装：
+
+| 使用功能 | 首次用到时 |
 | --- | --- |
-| 素材分析、渲染、BGM 处理、字幕动画包装 | FFmpeg/FFprobe 9.0.2；只下载实际用到的动画大表 |
-| 识别、校正文字重新对齐 | PyTorch 2.11.0、Transformers 4.57.6、qwen-asr 0.0.6（装进 `.venv`），以及 `Qwen/Qwen3-ASR-1.7B`、`Qwen/Qwen3-ForcedAligner-0.6B` 两个模型 |
+| 字幕动画包装 | 只下载实际用到的动画大表（校验 SHA-256） |
+| 识别、校正文字重新对齐 | 把 PyTorch 2.11.0 和 `requirements/asr.txt`（Transformers 4.57.6、qwen-asr 0.0.6 等）装进系统 Python，并下载 `Qwen/Qwen3-ASR-1.7B`、`Qwen/Qwen3-ForcedAligner-0.6B` 两个模型（校验 SHA-256） |
 
 - 第一次 `prepare` 大约下载 10 GB（PyTorch 和两个模型），需要 30–60 分钟。
-- ASR 依赖按 `requirements/asr-*.txt` 的锁定版本和哈希安装：检测到支持 CUDA 12.8 的 NVIDIA 驱动时装 CUDA 版，否则装 CPU 版；CUDA 运行失败自动回退 CPU。`VIDEO_MONTAGE_DEVICE=cpu` 可强制用 CPU。
-- 模型优先从 Hugging Face 下载，失败后改用官方 ModelScope 仓库，两个来源都要通过锁定的文件校验。动画大表从本仓库固定的 GitHub 提交下载。
-- FFmpeg、模型和动画大表缓存在仓库根目录的 `runtime-cache/`（不进 Git），环境变量 `VIDEO_MONTAGE_CACHE_DIR` 可改到别处。已缓存的功能可离线运行；`VIDEO_MONTAGE_OFFLINE=1` 明确禁止联网。
+- 检测到支持 CUDA 12.8 的 NVIDIA 驱动时装 CUDA 版 PyTorch，否则装 CPU 版；CUDA 运行失败自动回退 CPU。`VIDEO_MONTAGE_DEVICE=cpu` 可强制用 CPU。
+- 模型优先从 Hugging Face 下载，失败后改用官方 ModelScope 仓库。动画大表从本仓库固定的 GitHub 提交下载。
+- 模型和动画大表缓存在仓库根目录的 `runtime-cache/`（不进 Git），环境变量 `VIDEO_MONTAGE_CACHE_DIR` 可改到别处。已缓存的功能可离线运行；`VIDEO_MONTAGE_OFFLINE=1` 明确禁止联网。
 
 ## 使用
 
-所有命令都在仓库根目录用 `.venv\Scripts\python -m montage <命令>` 运行：
+所有命令都在仓库根目录用 `python -m montage <命令>` 运行：
 
 ```
-.venv\Scripts\python -m montage --help
-.venv\Scripts\python -m montage runtime --feature asr             # 只检查，不下载
-.venv\Scripts\python -m montage runtime --feature asr --install   # 提前下载 ASR 依赖和模型
-.venv\Scripts\python -m montage init --work-order 工单.json
-.venv\Scripts\python -m montage prepare --job-dir <job_dir>
-.venv\Scripts\python -m montage deliver --job-dir <job_dir> --config delivery.json --check-only
+python -m montage --help
+python -m montage runtime --feature asr             # 只检查，不下载
+python -m montage runtime --feature asr --install   # 提前安装 ASR 依赖并下载模型
+python -m montage init --work-order 工单.json
+python -m montage prepare --job-dir <job_dir>
+python -m montage deliver --job-dir <job_dir> --config delivery.json --check-only
 ```
 命令结果输出到 stdout，准备和下载进度输出到 stderr。退出码 `0` 表示成功，`2` 表示输入或剪辑规则错误，`3` 表示运行时故障。下载失败时先解决提示里的网络、空间或权限问题，再运行原命令；下载好的文件会复用，没下载完的文件不会当作有效资源。
 
@@ -47,4 +48,4 @@ python -m venv .venv
 
 ## 开发与验证
 
-测试和验证工具都在 `dev/`。`.venv\Scripts\python dev/run_tests.py` 运行不需要模型的回归测试。`dev/check_download_manifest.py` 核对远端模型文件和 FFmpeg 压缩包与 `assets/runtime.json` 一致。`dev/smoke/e2e.py` 用本地 `.素材` 跑三条视频的端到端验证，输出放在仓库外的临时目录。验证记录见 [dev/VALIDATION.md](dev/VALIDATION.md)。
+测试和验证工具都在 `dev/`。`python dev/run_tests.py` 运行不需要模型的回归测试。`dev/check_download_manifest.py` 核对远端模型文件与 `assets/runtime.json` 一致。`dev/smoke/e2e.py` 用本地 `.素材` 跑三条视频的端到端验证，输出放在仓库外的临时目录。验证记录见 [dev/VALIDATION.md](dev/VALIDATION.md)。

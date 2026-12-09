@@ -10,7 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 
 if not importlib.util.find_spec("numpy") or not importlib.util.find_spec("PIL"):
-    raise unittest.SkipTest("requires .venv with requirements.txt installed")
+    raise unittest.SkipTest("requires requirements.txt installed in the system Python")
 
 import numpy as np
 from montage import runtime
@@ -20,10 +20,10 @@ from montage.delivery import assemble
 class DeliveryMedia(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # The base regression suite can run offline without downloading the optional media tools.
-        folder = runtime.cache() / "tools" / ("ffmpeg-" + runtime.manifest()["ffmpeg"]["version"])
-        if not all((folder / (name + ".exe")).is_file() for name in ("ffmpeg", "ffprobe")):
-            raise unittest.SkipTest("requires the cached media runtime")
+        try:
+            runtime.binary("ffmpeg"), runtime.binary("ffprobe")
+        except runtime.RuntimeFailure:
+            raise unittest.SkipTest("requires FFmpeg on PATH")
         cls.ffmpeg = runtime.binary("ffmpeg")
         cls.ffprobe = runtime.binary("ffprobe")
 

@@ -3,16 +3,15 @@
 Newest entries last. Entries before 2026-11 describe the tool when it shipped as a Codex plugin (`plugin/`,
 `dev/build_plugin.py`, -23 LUFS); entries from 2026-11 to 2026-12 describe it as a distributable Agent Skill
 (`skill/video-montage/`, private Python launcher, `dev/check_skill.py`, `dev/test_bootstrap.py`). It is now a
-repo-local workflow: the `montage` package at the repo root, run with `.venv\Scripts\python -m montage`, and the
+repo-local workflow: the `montage` package at the repo root, run with the system Python as `python -m montage` (FFmpeg from PATH), and the
 project skill `.claude/skills/video-montage/SKILL.md`. Reproduce from the repo root:
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m montage runtime --feature packaging --install
-.venv\Scripts\python -B dev/run_tests.py
+python -m pip install -r requirements.txt
+python -m montage runtime --feature packaging --install
+python -B dev/run_tests.py
 # Requires the repository's local .素材 folder and the asr feature; creates outputs outside the repository.
-.venv\Scripts\python -B dev/smoke/e2e.py
+python -B dev/smoke/e2e.py
 ```
 
 ## 2026-10-21 plugin 0.2.0
@@ -75,3 +74,12 @@ Verified on Windows x64.
   running venv. FFmpeg, models and animation tables download into `runtime-cache/` at the repo root.
 - 123 regression tests pass under `.venv` (Python 3.14.10); `runtime --feature packaging` passes against the moved
   cache. Not run: the ASR install and `dev/smoke/e2e.py`.
+
+## 2026-12-09 system-level runtime
+
+- No virtual environment: packages are installed into the system Python (`requirements.txt` with lower bounds,
+  OpenCV as `opencv-python-headless`), and the ASR libraries install there on first use from `requirements/asr.txt`
+  plus `torch==2.11.0+cpu|cu128` from the PyTorch index (no hash locks). FFmpeg/FFprobe come from PATH instead of a
+  pinned download; only models and animation tables are still downloaded and checksummed into `runtime-cache/`.
+- 124 regression tests pass with the system Python 3.14.10 (NumPy 2.5.5, Pillow 13.0.0, OpenCV headless 5.1.0.95)
+  and the system FFmpeg n8.1.3, media tests included. Not run: the ASR install and `dev/smoke/e2e.py`.

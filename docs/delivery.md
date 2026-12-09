@@ -70,8 +70,8 @@ each `plan_id` from its A manifest. Include every packaged A at least once. Each
 B file for that output. A row may override `endcard`, e.g. for landscape.
 
 ```powershell
-.venv\Scripts\python -m montage deliver --job-dir "<job_dir>" --config "<delivery.json>" --check-only
-.venv\Scripts\python -m montage deliver --job-dir "<job_dir>" --config "<delivery.json>"
+python -m montage deliver --job-dir "<job_dir>" --config "<delivery.json>" --check-only
+python -m montage deliver --job-dir "<job_dir>" --config "<delivery.json>"
 ```
 
 ## Sound and final checks

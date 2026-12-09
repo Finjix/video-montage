@@ -2,7 +2,6 @@
 !/.claude/
 __pycache__/
 *.pyc
-.venv/
 /dist/
 /dev/smoke/latest.json
 # Runtime downloads stay local and must not be committed.

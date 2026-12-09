@@ -1,6 +1,6 @@
 """Three-output integration check using local footage; outputs stay outside the repository.
 
-Run from the repo root with .venv/Scripts/python: dev/smoke/e2e.py [--job-dir existing/temp] [--prepare-only].
+Run from the repo root: python dev/smoke/e2e.py [--job-dir existing/temp] [--prepare-only].
 The generated annotations/plans are test fixtures, not editorial approval of the footage.
 """
 from __future__ import annotations

@@ -1,7 +1,6 @@
 import concurrent.futures
 import hashlib
 import http.server
-import importlib.metadata
 import json
 import os
 import subprocess
@@ -138,31 +137,38 @@ class Downloads(unittest.TestCase):
         self.assertTrue(runtime.valid(self.path, self.spec, remember=False))
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
-    def test_dependency_receipt_reuses_unicode_python_path(self):
-        python = self.root / "中文 路径/Scripts/python.exe"
-        versions = runtime.FEATURES["build"]
-        with patch.object(sys, "executable", str(python)), patch.object(sys, "prefix", str(python.parent.parent)), \
-                patch.object(sys, "base_prefix", str(self.root / "base")), \
-                patch("subprocess.run", return_value=Mock(returncode=0)) as installer, \
-                patch("importlib.metadata.version", side_effect=lambda name: versions[name]):
-            runtime.ensure("build")
-            runtime.ensure("build")
+    def test_asr_installs_into_system_python_once(self):
+        state = {"installed": False}
+        missing = lambda feature: [] if feature != "asr" or state["installed"] else ["torch"]
+
+        def install(command, **kwargs):
+            state["installed"] = True
+            return Mock(returncode=0)
+        with patch.object(runtime, "missing_packages", side_effect=missing),                 patch.object(runtime, "device", return_value="cpu"),                 patch("subprocess.run", side_effect=install) as installer:
+            runtime.ensure("asr")
+            runtime.ensure("asr")
         self.assertEqual(installer.call_count, 1)
         command = installer.call_args.args[0]
-        self.assertEqual(command[:4], [str(python), "-m", "pip", "install"])
-        self.assertIn("--require-hashes", command)
+        self.assertEqual(command[:4], [sys.executable, "-m", "pip", "install"])
+        self.assertIn("torch==2.11.0+cpu", command)
+        self.assertIn("https://download.pytorch.org/whl/cpu", command)
 
-    def test_on_demand_install_refuses_system_python(self):
-        with patch.object(sys, "base_prefix", sys.prefix), patch("subprocess.run", side_effect=AssertionError), \
-                patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
-            with self.assertRaisesRegex(runtime.RuntimeFailure, "virtual environment"):
-                runtime.ensure("build")
+    def test_asr_offline_never_installs(self):
+        with patch.dict(os.environ, {"VIDEO_MONTAGE_OFFLINE": "1"}),                 patch.object(runtime, "missing_packages", side_effect=lambda f: ["torch"] if f == "asr" else []),                 patch("subprocess.run", side_effect=AssertionError):
+            with self.assertRaisesRegex(runtime.RuntimeFailure, "retry online"):
+                runtime.ensure("asr")
 
     def test_media_packages_come_from_requirements(self):
-        with patch("subprocess.run", side_effect=AssertionError), \
-                patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
+        with patch("subprocess.run", side_effect=AssertionError),                 patch("importlib.util.find_spec", return_value=None):
             with self.assertRaisesRegex(runtime.RuntimeFailure, "requirements.txt"):
                 runtime.ensure("packaging")
+
+    def test_ffmpeg_comes_from_path(self):
+        with patch("shutil.which", return_value=None):
+            with self.assertRaisesRegex(runtime.RuntimeFailure, "PATH"):
+                runtime.binary("ffmpeg")
+        with patch("shutil.which", return_value=r"C:\FFmpeg\bin\ffmpeg.exe"):
+            self.assertEqual(runtime.binary("ffmpeg"), Path(r"C:\FFmpeg\bin\ffmpeg.exe"))
 
 
 class Devices(unittest.TestCase):
