@@ -17,6 +17,4 @@ def effect_styles() -> dict:
 
 
 def video_encoding(styles: list[str]) -> dict:
-    # Fire's saturated, thin red strokes lose color in 4:2:0; ice styles keep 4:2:0.
-    return {"pixel_format": "yuv444p", "crf": 8, "overlay_format": "rgb"} if "fire1" in styles else {
-        "pixel_format": "yuv420p", "crf": 18, "overlay_format": "auto"}
+    return {"pixel_format": "yuv420p", "crf": 22, "overlay_format": "rgb" if "fire1" in styles else "auto"}

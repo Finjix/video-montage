@@ -17,7 +17,7 @@ from montage.packaging import segmentation
 WIDTH, HEIGHT, FPS = 1440, 2560, 60
 FADE = 0.005
 PREROLL = 2.0
-VERSION = 7  # bump when the render recipe changes
+VERSION = 8  # bump when the render recipe changes
 
 
 def video_seek(clip: dict) -> float:
@@ -35,12 +35,12 @@ def audio_seek(clip: dict) -> float:
 
 
 def audio_chain(clip: dict, seek: float) -> str:
-    """Source samples of the clip, stereo 48 kHz, everything outside the protected speech muted."""
+    """Source samples of the clip, stereo 44.1 kHz, everything outside the protected speech muted."""
     fps = clip["fps_num"] / clip["fps_den"]
     start, end = clip["in"] / fps, clip["out"] / fps
     a, b = clip["protect"][0] - start, clip["protect"][1] - start
     envelope = f"clip((t-{a - FADE:.6f})/{FADE},0,1)*clip(({b + FADE:.6f}-t)/{FADE},0,1)"
-    return (f"atrim=start={start - seek:.9f}:end={end - seek:.9f},asetpts=PTS-STARTPTS,aresample=48000,"
+    return (f"atrim=start={start - seek:.9f}:end={end - seek:.9f},asetpts=PTS-STARTPTS,aresample=44100,"
             f"aformat=channel_layouts=stereo,aeval=exprs='val(ch)*({envelope})':c=same")
 
 
@@ -73,8 +73,8 @@ def encode(output: dict, target: Path) -> list[float]:
     filters.append("".join(pairs) + f"concat=n={len(pairs)}:v=1:a=1[vout][aout]")
     partial = target.with_name(target.stem + ".partial.mp4")
     command += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]", "-r", str(FPS),
-                "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(partial)]
+                "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(partial)]
     try:
         run(command)
         os.replace(partial, target)

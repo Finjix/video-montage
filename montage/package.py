@@ -26,7 +26,7 @@ from montage.common import FFMPEG, digest, log, pool, probe, read, run, sha, wri
 from montage.packaging import design, design_renderer, flower_effects, nameplates, segmentation
 from montage.packaging import fonts as subtitle_fonts
 
-VERSION = 2
+VERSION = 3
 SRT_TIME = re.compile(r"(\d{2}):(\d{2}):(\d{2}),(\d{3})")
 ENTRANCE_CYCLE = ("bounce_up", "ice_drift", "shout_wave")
 SHOUT_MAX_CHARS = 5
@@ -218,7 +218,7 @@ def encode(item: dict, work: Path, target: Path) -> dict:
                        "[voice][music]amix=inputs=2:duration=first:normalize=0[aout]")
         command += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]", "-frames:v", str(item["frames"]),
                     "-r", "60", "-fps_mode", "cfr", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(encoding["crf"]),
-                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{item['frames'] / 60:.6f}",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", f"{item['frames'] / 60:.6f}",
                     "-movflags", "+faststart", str(target)]
         run(command, cwd=folder)
         return {"design": track["record"], "encoding": encoding}
@@ -230,7 +230,7 @@ def remix(item: dict, packaged: Path, target: Path, limit: bool = False) -> None
     run([FFMPEG, "-v", "error", "-nostdin", "-y", "-i", packaged, "-i", item["clean"], "-stream_loop", "-1", "-i", item["bgm"]["path"],
          "-filter_complex", f"[1:a]volume={item['voice_gain_db']}dB[v];[2:a]volume={item['bgm']['gain_db']}dB[m];"
          f"[v][m]amix=inputs=2:duration=first:normalize=0{limiter}[a]", "-map", "0:v:0", "-map", "[a]", "-c:v", "copy",
-         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{item['frames'] / 60:.6f}", "-movflags", "+faststart", target])
+         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-t", f"{item['frames'] / 60:.6f}", "-movflags", "+faststart", target])
 
 
 def correct_loudness(item: dict, staged: Path, work: Path) -> dict:
@@ -256,10 +256,10 @@ def correct_loudness(item: dict, staged: Path, work: Path) -> dict:
 
 
 def clipped_stereo(path: Path) -> int:
-    command = [str(FFMPEG), "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "s16le", "-"]
+    command = [str(FFMPEG), "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "2", "-ar", "44100", "-f", "s16le", "-"]
     count = 0
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
-        while block := process.stdout.read(2 * 48000 * 4):
+        while block := process.stdout.read(2 * 44100 * 4):
             count += int(np.count_nonzero(np.abs(np.frombuffer(block, dtype="<i2").astype(np.int32)) >= 32760))
     return count
 

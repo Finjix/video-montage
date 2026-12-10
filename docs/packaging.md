@@ -115,5 +115,6 @@ serve as music (only sound effects, for example).
 ## Loudness
 
 Voices are balanced per clip at render time. `package` sets the BGM gain so the voice stays at least 4 dB above the
-music, then corrects the packaged mix to -18 LUFS (+/- 1 LU, true peak at most -1 dBTP).
+music, then corrects the packaged mix to -12 LUFS (+/- 1 LU, true peak at most -1 dBTP).
+Delivery uses 1440x2560 at 60 fps CFR, H.264 CRF 22 in yuv420p, and stereo AAC at 44.1 kHz and 192 kbps.
 gof-package normalizes the finished A + B + end-card program to −12 LUFS.
