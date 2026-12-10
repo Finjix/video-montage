@@ -7,8 +7,8 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
 | Command | Does | Typical time |
 | --- | --- | --- |
 | `init --work-order - [--job-dir <job_dir>]` | validates the order (JSON on stdin or a file) and the asset pack (text pins, exactly one disclaimer), listing every gap at once; creates the output folder and job dir and reports the asset pack. `--job-dir` of an earlier `init` replaces that job while it has not been prepared | seconds |
-| `prepare` | frame clock, camera cuts, speech recognition, units with clean cut points, sheets (`--fresh` recognizes again) | ~1 min per 10 sources (first use: +30-60 min of downloads) |
-| `annotate --file <json>` | applies people, speakers, transcript fixes and beats; rewrites the catalog | seconds (+ aligner load when text changed) |
+| `prepare` | frame clock, camera cuts, speech transcription by Gemini (word boundaries snapped onto the pauses in the audio), units with clean cut points, sheets (`--fresh` transcribes again) | 2-4 min per 10 sources |
+| `annotate --file <json>` | applies people, speakers, transcript fixes and beats; rewrites the catalog | seconds |
 | `routes [--mix]` | cuttable clips, unusable beats with reasons, topics, joins of sampled verified routes → `reports/routes.md` | at most `--seconds` (40) |
 | `routes --joins <json> [--fresh] [--avoid <job_dir>]` | composes `config/plan-draft.json` for the whole batch from the accepted joins | 10-60 s |
 | `check --plan <json>` | exact cut frames and every rule → `reports/scripts.md` | < 1 s |
@@ -80,7 +80,8 @@ One file for all sources; re-run `annotate` with the complete file after every c
 - `cameras`: optional groups of shots from one camera setup (they count as one opening camera).
 - `speaker` / `speakers`: who talks (default: the single registered celebrity in `people`).
 - `text`: corrected unit text; `""` deletes the unit (noise, hallucination); a list splits it into `U31.1`,
-  `U31.2`... Keep the words in spoken order: the aligner re-times them. Library terms with digits take their
+  `U31.2`... Keep the words in spoken order: corrected text keeps the times of the recognized words it shares, and new
+  characters share the time between them. Library terms with digits take their
   library spelling on their own (金子六六六 -> `金子666`); the library is the repo's current
   `assets/text-library.json` plus the job's copy, so entries added after `init` apply on the next `annotate`.
 - `exclude`: units that must never be used, e.g. beside a transition (zoom blur, flash) a sheet shows but the

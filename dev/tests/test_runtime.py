@@ -9,7 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 
 from montage import runtime
 
@@ -137,25 +137,10 @@ class Downloads(unittest.TestCase):
         self.assertTrue(runtime.valid(self.path, self.spec, remember=False))
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
-    def test_asr_installs_into_system_python_once(self):
-        state = {"installed": False}
-        missing = lambda feature: [] if feature != "asr" or state["installed"] else ["torch"]
-
-        def install(command, **kwargs):
-            state["installed"] = True
-            return Mock(returncode=0)
-        with patch.object(runtime, "missing_packages", side_effect=missing),                 patch.object(runtime, "device", return_value="cpu"),                 patch("subprocess.run", side_effect=install) as installer:
-            runtime.ensure("asr")
-            runtime.ensure("asr")
-        self.assertEqual(installer.call_count, 1)
-        command = installer.call_args.args[0]
-        self.assertEqual(command[:4], [sys.executable, "-m", "pip", "install"])
-        self.assertIn("torch==2.11.0+cpu", command)
-        self.assertIn("https://download.pytorch.org/whl/cpu", command)
-
-    def test_asr_offline_never_installs(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_OFFLINE": "1"}),                 patch.object(runtime, "missing_packages", side_effect=lambda f: ["torch"] if f == "asr" else []),                 patch("subprocess.run", side_effect=AssertionError):
-            with self.assertRaisesRegex(runtime.RuntimeFailure, "retry online"):
+    def test_asr_never_installs_and_names_requirements(self):
+        with patch.object(runtime, "missing_packages", side_effect=lambda f: ["lumos-api"] if f == "asr" else []), \
+                patch("subprocess.run", side_effect=AssertionError):
+            with self.assertRaisesRegex(runtime.RuntimeFailure, "requirements.txt"):
                 runtime.ensure("asr")
 
     def test_media_packages_come_from_requirements(self):
@@ -169,34 +154,6 @@ class Downloads(unittest.TestCase):
                 runtime.binary("ffmpeg")
         with patch("shutil.which", return_value=r"C:\FFmpeg\bin\ffmpeg.exe"):
             self.assertEqual(runtime.binary("ffmpeg"), Path(r"C:\FFmpeg\bin\ffmpeg.exe"))
-
-
-class Devices(unittest.TestCase):
-    def test_cpu_without_nvidia(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "auto"}), patch("subprocess.run", side_effect=FileNotFoundError):
-            self.assertEqual(runtime.device(), "cpu")
-
-    def test_cuda_driver_threshold(self):
-        for version, expected in (("12.7", "cpu"), ("12.8", "cu128"), ("13.0", "cu128")):
-            with self.subTest(version=version), patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "auto"}), patch("subprocess.run", return_value=Mock(returncode=0, stdout=f"CUDA Version: {version}")):
-                self.assertEqual(runtime.device(), expected)
-
-    def test_explicit_cpu_never_probes(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "cpu"}), patch("subprocess.run", side_effect=AssertionError):
-            self.assertEqual(runtime.device(), "cpu")
-
-    def test_new_nvidia_umd_output(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "auto"}), patch("subprocess.run", return_value=Mock(returncode=0, stdout="CUDA UMD Version: 13.4")):
-            self.assertEqual(runtime.device(), "cu128")
-
-    def test_timeout_falls_back(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "auto"}), patch("subprocess.run", side_effect=subprocess.TimeoutExpired("nvidia-smi", 10)):
-            self.assertEqual(runtime.device(), "cpu")
-
-    def test_invalid_override(self):
-        with patch.dict(os.environ, {"VIDEO_MONTAGE_DEVICE": "typo"}):
-            with self.assertRaises(runtime.RuntimeFailure):
-                runtime.device()
 
 
 class Boundaries(unittest.TestCase):
@@ -216,7 +173,7 @@ class Boundaries(unittest.TestCase):
         code = '''import sys
 class Deny:
  def find_spec(self, fullname, *args):
-  if fullname.split('.')[0] in ('numpy','PIL','cv2','torch','qwen_asr'):
+  if fullname.split('.')[0] in ('numpy','PIL','cv2','lumos_api'):
    raise AssertionError(fullname)
 sys.meta_path.insert(0,Deny())
 from montage import plan, cli

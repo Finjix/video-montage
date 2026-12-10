@@ -11,11 +11,12 @@ description: Produce or revise batches of Chinese 混剪 videos on Windows. Cut 
 - Every command: `python -m montage <command> --job-dir <job_dir> ...` with the system Python (64-bit, 3.13+) and
   the system FFmpeg/FFprobe on PATH; no virtual environment. Packages are installed system-wide once with
   `python -m pip install -r requirements.txt`; if one is missing, install it that way. Beyond that, never install
-  packages yourself: the speech libraries (PyTorch, CUDA or CPU build chosen automatically) install into the system
-  Python on first use, and the speech models and animation tables download into `runtime-cache/`. Results go to
-  stdout, progress to stderr.
-- The first `prepare` on a machine downloads about 10 GB (PyTorch, two speech models) and can take 30-60 min; it
-  prints progress lines. Wait for it to finish (settle the BGM meanwhile); never inspect or poll `runtime-cache`.
+  packages yourself; animation tables download into `runtime-cache/` on first use. Results go to stdout, progress
+  to stderr.
+- Speech is transcribed by Gemini during `prepare` (no local speech model); it uses the Gemini key shared with
+  video-boomer. `runtime error: no Gemini key`: ask the user for the key and store it with
+  `python -m montage gemini-key <key>`; never print or write the key anywhere else. `prepare` takes 2-4 min per
+  10 sources; wait for it (settle the BGM meanwhile).
 - Read the output, not the exit code (some shells report every failure as 1). `error:` or a list of problems: the
   input broke a rule; fix what it lists and run the same command again. `runtime error:` / `media error:`: fix the
   cause it names (network, disk, a moved file) and run it again. A Python traceback is a bug in `montage`: do not retry it

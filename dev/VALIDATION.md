@@ -83,3 +83,18 @@ Verified on Windows x64.
   pinned download; only models and animation tables are still downloaded and checksummed into `runtime-cache/`.
 - 124 regression tests pass with the system Python 3.14.10 (NumPy 2.5.5, Pillow 13.0.0, OpenCV headless 5.1.0.95)
   and the system FFmpeg n8.1.3, media tests included. Not run: the ASR install and `dev/smoke/e2e.py`.
+
+## 2026-12-10 Gemini transcription
+
+- The local Qwen3-ASR / ForcedAligner stack is gone (no PyTorch, Transformers or model downloads; `requirements/asr.txt`
+  and the model entries of `assets/runtime.json` removed). `prepare` sends each source's audio to Gemini
+  (`gemini-3.8-flash` via the Lumos winky gateway, the key shared with video-boomer through lumos-api) in pieces of at
+  most ~75 s split at the quietest moment, then snaps the word boundaries onto the pauses in the audio. Corrected text
+  in `annotate` inherits the recognized words' times; no model.
+- Gemini's raw word times drifted up to ~1 s on real footage: on `0924-成功学` 8 of 46 clause boundaries fell in a real
+  pause before snapping, 26 after (the rest are commas in fast speech with no pause). Snapping releases a boundary
+  when it would squeeze a word below 80 ms per character.
+- 97 regression tests pass. `dev/smoke/e2e.py` on real footage: END_TO_END_PASS (10 sources, 268 units, 99 shots;
+  `prepare` 2.3 min); `dev/check_cached_workflow.py` passes with recognition blocked. Two runs on the same audio
+  differ in a few characters and times (Gemini is not deterministic); `asr.json` keeps the first result.
+

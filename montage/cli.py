@@ -244,11 +244,26 @@ def cmd_runtime(args) -> int:
         if args.feature == "packaging":
             runtime.prefetch_animations(("bounce_up", "ice_drift", "shout_wave"))
         if args.feature == "asr":
-            runtime.models()
+            from montage import gemini
+            gemini.key()
     from montage.verify_runtime import verify
     report = verify(args.feature)
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["decision"] == "pass" else 3
+
+
+def cmd_gemini_key(args) -> int:
+    runtime.ensure("asr")
+    from montage import gemini
+    if args.forget:
+        gemini.save_key(None)
+        show("gemini key removed")
+    elif args.key:
+        gemini.save_key(args.key.strip())
+        show("gemini key stored")
+    else:
+        show("gemini key: " + ("stored" if gemini.stored_key() else "missing"))
+    return 0
 
 
 def main() -> None:
@@ -266,7 +281,7 @@ def main() -> None:
 
     command("init", cmd_init, job=False).add_argument("--work-order", type=Path, required=True, help="JSON file, or - for stdin")
     sub.choices["init"].add_argument("--job-dir", type=Path)
-    command("prepare", cmd_prepare).add_argument("--fresh", action="store_true", help="recognize speech again (unit IDs may change)")
+    command("prepare", cmd_prepare).add_argument("--fresh", action="store_true", help="transcribe speech again with Gemini (unit IDs may change)")
     command("annotate", cmd_annotate).add_argument("--file", type=Path, required=True)
     command("check", cmd_check).add_argument("--plan", type=Path, required=True)
     routes = command("routes", cmd_routes)
@@ -298,6 +313,10 @@ def main() -> None:
     inspection.add_argument("--feature", choices=("base", "media", "packaging", "asr"), default="base")
     inspection.add_argument("--install", action="store_true")
     inspection.add_argument("--job-dir", type=Path, help="ignored (the runtime is shared by every job)")
+    key = command("gemini-key", cmd_gemini_key, job=False)
+    key.add_argument("key", nargs="?", help="store the Gemini key used for speech transcription (DPAPI-encrypted, "
+                                            "shared with video-boomer); without it: show whether one is stored")
+    key.add_argument("--forget", action="store_true", help="remove the stored key")
     args = parser.parse_args()
     try:
         code = args.handler(args)

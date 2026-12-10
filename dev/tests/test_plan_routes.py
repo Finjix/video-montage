@@ -5,7 +5,6 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from montage import batch, job as JOB, plan as PLAN, routes as ROUTES
 
@@ -598,54 +597,60 @@ class CameraCuts(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "needs numpy")
-class Alignment(unittest.TestCase):
-    def test_unmatched_token_does_not_fail_recognition(self):
+class Recognition(unittest.TestCase):
+    def test_reply_words_become_ordered_source_seconds(self):
         from montage import asr
-        items = [SimpleNamespace(text="无尽", start_time=0.0, end_time=0.3), SimpleNamespace(text="冬至", start_time=0.3, end_time=0.6),
-                 SimpleNamespace(text="好玩", start_time=0.6, end_time=0.9)]
-        words = asr.attach_punctuation("无尽冬日，好玩。", items)
-        self.assertEqual("".join(w["word"] for w in words).count("好玩"), 1)
-        self.assertTrue(words[-1]["word"].endswith("。"))
+        reply = {"words": [{"w": "好玩。", "s": 1.2, "e": 1.5}, {"w": "大家好，", "s": 0.1, "e": 0.6},
+                           {"w": "OK", "s": "0:01.6", "e": 1.8}, {"w": "game", "s": 1.8, "e": 2.4}, {"w": "", "s": 0, "e": 1},
+                           {"w": "坏", "s": "x", "e": 1}]}
+        words = asr.parse_words(reply, duration=2.0, origin=10.0)
+        self.assertEqual([w["word"] for w in words], ["大家好，", "好玩。", "OK", " game"])
+        self.assertEqual((words[0]["start"], words[-1]["end"]), (10.1, 12.0))
 
-    def test_tokens_in_another_form_keep_the_text_once(self):
-        from montage import asr
-        for text, tokens in (("OK吧。", ["ok", "吧"]), ("我２个", ["我", "2", "个"])):
-            items = [SimpleNamespace(text=t, start_time=i * .3, end_time=i * .3 + .3) for i, t in enumerate(tokens)]
-            self.assertEqual("".join(w["word"] for w in asr.attach_punctuation(text, items)), text)
-
-    def test_batched_alignment_falls_back_to_single_requests(self):
+    def test_long_audio_splits_in_its_quietest_moment(self):
         from montage import asr
         import numpy as np
-        calls = []
+        rate = asr.SAMPLE_RATE
+        samples = np.full(120 * rate, 0.3, np.float32)
+        samples[52 * rate:int(52.5 * rate)] = 0
+        pieces = asr.pieces(samples)
+        self.assertEqual(len(pieces), 2)
+        self.assertAlmostEqual(pieces[0][1] / rate, 52.25, delta=0.3)
+        self.assertEqual((pieces[0][0], pieces[-1][1]), (0, len(samples)))
+        self.assertEqual(asr.pieces(np.zeros(0, np.float32)), [])
 
-        class Aligner:
-            def align(self, audio, text, language):
-                calls.append(len(audio))
-                if len(audio) > 1:
-                    raise RuntimeError("CUDA out of memory")
-                return [SimpleNamespace(items=[SimpleNamespace(text=text[0], start_time=0.1, end_time=0.5)])]
-        requests = [(np.zeros(16000, np.float32), "砍树", 2.0), (np.zeros(16000, np.float32), "建造", 5.0)]
-        words = asr.align_many(Aligner(), requests)
-        self.assertEqual([w[0]["start"] for w in words], [2.1, 5.1])
-        self.assertEqual(calls, [2, 1, 1])
-
-    def test_memory_errors_on_the_cpu_are_raised_not_retried(self):
+    def test_word_boundaries_snap_onto_the_pauses_in_the_audio(self):
         from montage import asr
         import numpy as np
-        calls = []
+        env = np.full(1000, -15.0)                       # 10 s, speech everywhere but three pauses
+        for a, b in ((0, 30), (300, 340), (700, 780)):
+            env[a:b] = -60
+        words = [{"word": "大家", "start": 0.5, "end": 1.6}, {"word": "好，", "start": 1.6, "end": 3.6},
+                 {"word": "今天", "start": 3.8, "end": 5.0}, {"word": "砍树。", "start": 5.0, "end": 7.6},
+                 {"word": "完", "start": 8.6, "end": 9.9}]
+        snapped = asr.snap(words, env, -35.0, 10.0)
+        self.assertEqual(snapped[0]["start"], 0.3)
+        self.assertEqual((snapped[1]["end"], snapped[2]["start"]), (3.0, 3.4))   # Gemini said 3.6-3.8
+        self.assertEqual((snapped[3]["end"], snapped[4]["start"]), (7.0, 7.8))   # a wide gap that is one pause
+        self.assertTrue(all(a["end"] <= b["start"] for a, b in zip(snapped, snapped[1:])))
+        self.assertEqual(words[1]["end"], 3.6)                                   # the input is left alone
 
-        class Aligner:
-            def align(self, audio, text, language):
-                calls.append(len(audio))
-                raise RuntimeError("out of memory")
-        original = asr.build_aligner
-        asr.build_aligner = lambda target=None: Aligner()
-        try:
-            with self.assertRaises(RuntimeError):
-                asr.align_many(Aligner(), [(np.zeros(16000, np.float32), "砍树", 0.0)] * 2)
-        finally:
-            asr.build_aligner = original
-        self.assertEqual(calls, [2, 1, 1])
+    def test_corrected_text_keeps_the_times_it_shares(self):
+        from montage import asr
+        words = [{"word": "无尽", "start": 1.0, "end": 1.4}, {"word": "冬至，", "start": 1.4, "end": 1.8},
+                 {"word": "好玩。", "start": 2.0, "end": 2.4}]
+        fixed = asr.retime(words, "无尽冬日，真好玩。")
+        self.assertEqual("".join(w["word"] for w in fixed), "无尽冬日，真好玩。")
+        self.assertEqual(fixed[0]["start"], 1.0)
+        self.assertEqual(fixed[-1]["end"], 2.4)
+        self.assertEqual(fixed[-2]["start"], 2.0)     # 好 keeps its time; the new 真 sits in the pause before it
+        self.assertTrue(1.8 <= fixed[4]["start"] < fixed[4]["end"] <= 2.0)
+        self.assertTrue(all(a["end"] <= b["start"] for a, b in zip(fixed, fixed[1:])))
+
+    def test_tokens_keep_english_words_and_punctuation(self):
+        from montage import asr
+        self.assertEqual(asr.tokens("“OK吧，hello world！”"), ["“OK", "吧，", "hello", " world！”"])
+        self.assertEqual(asr.retime([{"word": "啊", "start": 0, "end": 1}], "，。"), [])
 
 
 @unittest.skipUnless(importlib.util.find_spec("PIL"), "needs Pillow")

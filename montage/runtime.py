@@ -1,19 +1,15 @@
-"""System Python packages, FFmpeg on PATH, and verified downloads of models and animation tables.
+"""System Python packages, FFmpeg on PATH, the Gemini key, and verified downloads of animation tables.
 
 Importing this module never installs anything."""
 from __future__ import annotations
 
 import hashlib
 import http.client
-import importlib
 import importlib.metadata
 import json
 import os
-import re
 import shutil
-import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,9 +21,7 @@ MANIFEST = ROOT / "assets/runtime.json"
 # Import name -> distribution, per feature. Everything lives in the system Python.
 FEATURES = {"media": {"numpy": "numpy", "PIL": "Pillow"},
             "packaging": {"numpy": "numpy", "PIL": "Pillow", "cv2": "opencv-python-headless"},
-            "asr": {"numpy": "numpy", "PIL": "Pillow", "qwen_asr": "qwen-asr", "transformers": "transformers",
-                    "accelerate": "accelerate", "huggingface_hub": "huggingface-hub", "torch": "torch"}}
-TORCH = "2.11.0"
+            "asr": {"numpy": "numpy", "PIL": "Pillow", "lumos_api": "lumos-api"}}
 PIP_INSTALL = "python -m pip install -r requirements.txt"
 
 
@@ -164,23 +158,6 @@ def fetch(path: Path, spec: dict) -> Path:
         raise RuntimeFailure(f"Cannot download {path.name}. Retry the original command. " + "; ".join(failures))
 
 
-def device() -> str:
-    forced = os.environ.get("VIDEO_MONTAGE_DEVICE", "auto")
-    if forced not in ("auto", "cpu", "cuda"):
-        raise RuntimeFailure("VIDEO_MONTAGE_DEVICE must be auto, cpu or cuda")
-    if forced != "auto":
-        return "cu128" if forced == "cuda" else "cpu"
-    try:
-        result = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=10,
-                                creationflags=0x08000000 if os.name == "nt" else 0)
-        match = re.search(r"CUDA(?: UMD)? Version:\s*(\d+)\.(\d+)", result.stdout)
-        if result.returncode == 0 and match and tuple(map(int, match.groups())) >= (12, 8):
-            return "cu128"
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    return "cpu"
-
-
 def missing_packages(feature: str) -> list[str]:
     import importlib.util
     return [dist for module, dist in FEATURES[feature].items() if importlib.util.find_spec(module) is None]
@@ -191,39 +168,8 @@ def ensure(feature: str):
         return
     if feature not in FEATURES:
         raise RuntimeFailure(f"Unknown runtime feature: {feature}")
-    if feature in ("media", "packaging"):
-        if missing := missing_packages(feature):
-            raise RuntimeFailure(f"Missing Python packages ({', '.join(missing)}); run {PIP_INSTALL} from the repo root")
-        return
-    ensure("media")
-    if not missing_packages("asr"):
-        return
-    with locked("packages-asr"):
-        importlib.invalidate_caches()
-        if not missing_packages("asr"):
-            return
-        if os.environ.get("VIDEO_MONTAGE_OFFLINE") == "1":
-            raise RuntimeFailure("ASR dependencies are not installed; retry online")
-        selected = device()
-        note(f"installing ASR dependencies into the system Python ({selected}; PyTorch is about 2.6 GB: "
-             "allow 10-30 min on first use)")
-        command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
-                   "-r", str(ROOT / "requirements" / "asr.txt"), f"torch=={TORCH}+{selected}",
-                   "--extra-index-url", f"https://download.pytorch.org/whl/{selected}"]
-        # pip shows no progress without a terminal: a heartbeat says the setup is still alive.
-        done = threading.Event()
-
-        def heartbeat(started=time.monotonic()):
-            while not done.wait(60):
-                note(f"still installing ASR dependencies ({(time.monotonic() - started) / 60:.0f} min)")
-        threading.Thread(target=heartbeat, daemon=True).start()
-        try:
-            result = subprocess.run(command, stdout=sys.stderr, stderr=sys.stderr)
-        finally:
-            done.set()
-        if result.returncode:
-            raise RuntimeFailure("ASR dependency setup failed; retry the original command")
-        importlib.invalidate_caches()
+    if missing := missing_packages(feature):
+        raise RuntimeFailure(f"Missing Python packages ({', '.join(missing)}); run {PIP_INSTALL} from the repo root")
 
 
 def binary(name: str) -> Path:
@@ -244,15 +190,6 @@ class Executable(os.PathLike):
 
     def __str__(self):
         return self.__fspath__()
-
-
-def models() -> Path:
-    ensure("asr")
-    folder = cache() / "models"
-    for name, spec in manifest()["models"].items():
-        for filename, item in spec["files"].items():
-            fetch(folder / name / filename, item)
-    return folder
 
 
 def animation(filename: str, digest: str) -> Path:
@@ -297,7 +234,6 @@ def prefetch_animations(effects, workers: int = 4) -> None:
 
 def status(feature="base") -> dict:
     """Inspect only: no network, no import of optional libraries, no cache writes."""
-    value = manifest()
     packages = {}
     for module, dist in FEATURES.get(feature, {}).items():
         try:
@@ -312,9 +248,12 @@ def status(feature="base") -> dict:
             tools[name] = shutil.which(name)
             if not tools[name]:
                 missing.append(name)
-    if feature == "asr":
-        for name, spec in value["models"].items():
-            missing += [f"{name}/{file}" for file, item in spec["files"].items()
-                        if not valid(cache() / "models" / name / file, item, remember=False)]
+    if feature == "asr" and "lumos-api" not in missing:
+        from montage import gemini
+        try:
+            if not gemini.stored_key():
+                missing.append("gemini key")
+        except (OSError, RuntimeError):
+            missing.append("gemini key")
     return {"feature": feature, "cache_dir": str(cache()), "python": sys.executable,
             "packages": packages, "tools": tools, "missing": missing}

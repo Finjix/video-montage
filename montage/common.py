@@ -108,13 +108,3 @@ _STARTED = time.monotonic()
 def log(message: str) -> None:
     """One progress line for the agent on stderr; results go to stdout."""
     print(f"[{time.monotonic() - _STARTED:6.1f}s] {message}", file=sys.stderr, flush=True)
-
-
-def quiet_ml() -> None:
-    """Silence model-loading progress bars and generation warnings nobody reads."""
-    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
-    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
-    os.environ.setdefault("TQDM_DISABLE", "1")
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    import warnings
-    warnings.filterwarnings("ignore")
