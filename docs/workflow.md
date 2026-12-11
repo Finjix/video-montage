@@ -196,8 +196,9 @@ look alike.
 Packaged montage videos are published as `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4` (older jobs keep
 `temp/packaged/`); `temp/delivery.json` lists them with their hashes. `temp/sheets/<plan_id>-final.jpg` shows each
 nameplate in the middle of its window (labelled with its spot), then each settled cue. Resolve all packaging errors.
-On every sheet check that no subtitle hides a person: `package` moves cues off faces and small figures itself and
-warns where it cannot; set that cue's `y` in the config and package again.
+On every sheet check that no subtitle hides a face: cues keep the default height, `package` moves only a cue that
+would cover a face and warns where it cannot; set that cue's `y` in the config and package again. Do not move cues
+off bodies or hands: subtitles stay at one height.
 B sides, end cards (尾板/落版), whole-program loudness and final names are added afterwards with gof-package.
 
 ## Revisions and reburns

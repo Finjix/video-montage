@@ -85,7 +85,8 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
 6. `package [--config]` makes the packaged montage videos and publishes them as
    `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4`. Look at the packaged sheets; adjust the config and
    re-run when a nameplate or layout covers a face or a cue reads badly. Subtitles must never hide a person:
-   `package` moves cues off faces and small figures, but check every sheet and set a cue's `y` where it warns.
+   Subtitles keep the default height; `package` moves only a cue over a face. Check every sheet and set a cue's `y` only
+   where it warns (a face covered), never to clear a body or hands.
 7. Report final count and folder, videos per celebrity and why any registered celebrity has none; transcript
    inferences and their basis; weak routes by `plan_id`; BGM tracks with license and why each fits; every fallback
    default you took. B sides, end cards and naming are done next with gof-package.

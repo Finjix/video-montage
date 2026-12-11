@@ -71,15 +71,14 @@ Validated style: white `#FFFFFF` only beside yellow emphasis in the same cue; si
 at least 0.8 s. Keep most narration static; give entrances to the opening, key selling points and emotional lines,
 never strong effects back to back.
 
-Layout: subtitles sit at `y` 0.69, and `package` keeps every cue off the people on screen. It samples the faces on
-every 12th frame of the clean video and protects each face. For a small figure in a wide shot (face narrower than
-12% of the frame), it protects the whole body as well. For a medium shot (face 12-30% of the frame wide) it keeps
-the body below the face clear where some height allows (the waist and lap of someone seated). A cue that would cover one moves to the nearest clear height
-(downward first: 0.73, 0.77, 0.81, 0.85, then 0.65 up to 0.53, between the text pin and the disclaimer). A cue that
-covers someone at every height keeps the least-covering height and gets a warning. A cue whose `y` the config sets
-stays there. In an extreme close-up (face filling the frame, mouth near that height), set the cue's `y` to about
-0.80-0.84, under the chin and clear of the disclaimer. Check every moved or warned cue on the packaged sheet: the
-subtitle must not hide a person.
+Layout: every subtitle sits at the default `y` 0.69, the same height through the video. `package` moves a cue only
+when it would cover a face: it samples the faces on every 12th frame of the clean video, and a cue that would cover
+one moves to the nearest height that clears it (downward first: 0.73, 0.77, 0.81, 0.85, then 0.65 up to 0.53,
+between the text pin and the disclaimer). A cue over a face at every height keeps the least-covering height and gets
+a warning. Bodies, hands, props and small figures never move a cue, and no cue's `y` is set in the config for them:
+a subtitle jumping between heights reads worse than one over a torso. A cue whose `y` the config sets stays there;
+set one only where a face is covered (an extreme close-up: about 0.80-0.84, under the chin). Check every moved or
+warned cue on the packaged sheet: the subtitle must not hide a face.
 
 ## Subtitle drafts
 

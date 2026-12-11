@@ -120,37 +120,6 @@ def faces(video: Path, numbers: list[int]) -> dict[int, list[tuple[float, float,
     return found
 
 
-FIGURE = .12         # a face narrower than this share of the frame belongs to a small figure (a wide shot)
-BODY = 5.            # a small figure's body reaches this many face heights below the face box
-
-
-def figures(boxes) -> list[tuple[float, float, float, float]]:
-    """What a subtitle must leave clear: every face, and for a small figure in a wide shot its whole body."""
-    result = []
-    for left, top, right, bottom in boxes:
-        result.append((left, top, right, bottom))
-        width, height = right - left, bottom - top
-        if width < FIGURE * WIDTH:
-            centre = (left + right) / 2
-            result.append((centre - 1.6 * width, top, centre + 1.6 * width, min(HEIGHT, bottom + BODY * height)))
-    return result
-
-
-MEDIUM = .3           # a face narrower than this (and wider than FIGURE) is a medium shot: its body shows below it
-MEDIUM_BODY = 4.      # face heights of body below a medium-shot face that a subtitle should rather leave clear
-
-
-def bodies(boxes) -> list[tuple[float, float, float, float]]:
-    """The bodies of medium-shot people (below the face): kept clear of subtitles where some height allows it."""
-    result = []
-    for left, top, right, bottom in boxes:
-        width, height = right - left, bottom - top
-        if FIGURE * WIDTH <= width < MEDIUM * WIDTH:
-            centre = (left + right) / 2
-            result.append((centre - 1.5 * width, bottom, centre + 1.5 * width, min(HEIGHT, bottom + MEDIUM_BODY * height)))
-    return result
-
-
 def cover(opaque: np.ndarray, spot: tuple[int, int], boxes) -> float:
     """The largest share of one face the plate hides at `spot`."""
     x, y = spot

@@ -164,14 +164,16 @@ def covered(box, people) -> float:
     return worst
 
 
-def cue_height(row: dict, cue: dict, font: str, people: list, start: float, bodies: list = ()) -> tuple[float, float]:
-    """The height nearest the cue's own that covers no person (faces, small figures) and, where it can, no body of a
-    medium shot either; else the one covering least. Returns the height and the person cover left there."""
+def cue_height(row: dict, cue: dict, font: str, faces: list, start: float) -> tuple[float, float]:
+    """The cue's own height unless it covers a face; then the nearest height that covers none, else the one covering
+    least. Bodies, hands and props never move a cue: subtitles stay at one height through the video. Returns the height
+    and the face cover left there."""
     order = [start] + sorted((y for y in CUE_YS if y != start), key=lambda y: (y < start, abs(y - start)))
-    scored = [(covered(cue_box(row, cue, font, y), people), covered(cue_box(row, cue, font, y), bodies), rank, y)
-              for rank, y in enumerate(order)]
-    hard, soft, _, y = min(scored, key=lambda row: (row[0], row[1] > 0, row[1] if row[0] or row[1] else 0, row[2]))
-    return y, hard
+    scored = [(covered(cue_box(row, cue, font, y), faces), rank, y) for rank, y in enumerate(order)]
+    if not scored[0][0]:
+        return start, 0.
+    cover, _, y = min(scored)
+    return y, cover
 
 
 def people_samples(item: dict) -> dict[int, list]:
@@ -187,7 +189,7 @@ def people_samples(item: dict) -> dict[int, list]:
 
 
 def place_cues(items: list[dict], cues_by_output: list[list[dict]], fixed: set, warnings: dict[str, list[str]]) -> None:
-    """Move every cue off the faces and small figures it would cover on the frames it shows (sheets show the result)."""
+    """Move a cue only where it would cover a face on the frames it shows; every other cue keeps the default height."""
     log(f"package: finding people under the subtitles of {len(items)} outputs")
     with pool(max(1, len(items))) as executor:
         found = list(executor.map(people_samples, items))
@@ -201,16 +203,14 @@ def place_cues(items: list[dict], cues_by_output: list[list[dict]], fixed: set, 
                 continue
             first, last = cue["start_ms"] * 60 / 1000, cue["end_ms"] * 60 / 1000
             window = [n for n in numbers if first <= n < last] or [min(numbers, key=lambda n: abs(n - first))]
-            steady = nameplates.steady(frames, window).values()
-            people = [box for boxes in steady for box in nameplates.figures(boxes)]
-            bodies = [box for boxes in steady for box in nameplates.bodies(boxes)]
+            faces = [box for boxes in nameplates.steady(frames, window).values() for box in boxes]
             start = (row.get("layout") or {}).get("y", .69)
-            y, cover = cue_height(row, cue, font, people, start, bodies)
+            y, cover = cue_height(row, cue, font, faces, start)
             if y != start:
                 row["layout"] = {**(row.get("layout") or {}), "y": y}
             if cover:
                 warnings.setdefault(item["plan_id"], []).append(
-                    f"cue {index} ({cue['text']}) covers {cover:.0%} of a person at every height; check sheets/"
+                    f"cue {index} ({cue['text']}) covers {cover:.0%} of a face at every height; check sheets/"
                     f"{item['plan_id']}-final.jpg and set its y in outputs.{item['plan_id']}.cues")
 
 
