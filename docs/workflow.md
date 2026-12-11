@@ -7,8 +7,8 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
 | Command | Does | Typical time |
 | --- | --- | --- |
 | `init --work-order - [--job-dir <job_dir>]` | validates the order (JSON on stdin or a file) and the asset pack (text pins, exactly one disclaimer), listing every gap at once; creates the output folder and job dir and reports the asset pack. `--job-dir` of an earlier `init` replaces that job while it has not been prepared | seconds |
-| `prepare` | frame clock, camera cuts, speech transcription by Gemini (word boundaries snapped onto the pauses in the audio), units with clean cut points, sheets (`--fresh` transcribes again) | 2-4 min per 10 sources |
-| `annotate --file <json>` | applies people, speakers, transcript fixes and beats; rewrites the catalog | seconds |
+| `prepare` | frame clock, camera cuts, speech recognition (local Qwen3-ASR with forced-aligner word times), re-timed by the speech stretches each word is heard in (every stretch recognized on its own) and snapped onto the pauses, units with clean cut points, sheets (`--fresh` recognizes again) | ~1-2 min per 10 sources (first use: +30-60 min of downloads) |
+| `annotate --file <json>` | applies people, speakers, transcript fixes and beats; rewrites the catalog | seconds (+ recognizer load when new beat units must be heard) |
 | `routes [--mix]` | cuttable clips, unusable beats with reasons, topics, joins of sampled verified routes → `reports/routes.md` | at most `--seconds` (40) |
 | `routes --joins <json> [--fresh] [--avoid <job_dir>]` | composes `config/plan-draft.json` for the whole batch from the accepted joins | 10-60 s |
 | `check --plan <json>` | exact cut frames and every rule → `reports/scripts.md` | < 1 s |
@@ -33,9 +33,12 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
 - `requested_outputs` counts montage videos.
 - `sources`: .mp4/.mov/.mkv with a constant frame rate from timestamp 0 (otherwise `prepare` says so: make a
   constant-frame-rate copy with FFmpeg and use that).
-- `celebrities`: every selected celebrity with a transparent 9:16 nameplate PNG; IDs look like `person:wu-yue`.
+- `celebrities` lists every selected celebrity. Use an ID such as `person:wu-yue` and a transparent 9:16 nameplate PNG.
+  Set `"nameplate": false` to keep the celebrity in the cast and omit their artwork from the packaged video.
 - `decisions` (optional): `min_sources_per_output` 1 or 2 (default 3 different source files per video);
-  `bgm_repetition` `true` (one track may serve more than eight videos); `min_celebrities_per_output` 2-8 when the
+  `bgm_repetition` `true` (one track may serve more than eight videos); `max_position_share` 0.25-1 (only on the
+  user's own word: raises both 25% position limits, the 60% shared running time by the same step and the opening,
+  opening-camera and closing reuse counts in proportion, when thin footage cannot reach the count); `min_celebrities_per_output` 2-8 when the
   user asks for several celebrities in every video (`check` enforces it, `routes` mixes casts and lists only routes
   featuring that many; raise `--max-clips` above it for routes where a source returns);
   `max_celebrities_per_output` 1-8 caps it (a "two-person" batch is min 2 and max 2; with min = max below the whole
@@ -47,7 +50,15 @@ inspects or prefetches it; it needs no job). Long commands print progress lines 
 `temp/catalog/catalog.md` lists each source (S01...) with its camera shots and speech units (U01...). A unit is a
 clause; `|` marks a sentence end. `in`: a clip may start at this unit; `out`: it may end after it (clean pause and
 stable picture). `x` excluded, `R` overlaps a user-rejected interval, `*` corrected text. `>> Bnn` opens a beat;
-"cannot start/end a clip" means its first/last unit has no clean cut. `S01.jpg` shows the middle frame of every shot
+"cannot start/end a clip" means its first/last unit has no clean cut.
+
+Recognized times over a whole source drift, sometimes by a whole clause, so a clip would play other words than its
+subtitles show or cut a word off. Three guards catch it. `prepare` transcribes every speech stretch of the audio on
+its own and re-times the words by the stretch they are heard in; a job prepared earlier keeps its unit IDs. Every
+catalog build then plays each planned unit's span on its own: `! heard` means that span holds other words. Sound of
+0.3 s or more beside a unit that no word covers is a `! sound` line: speech said later or earlier than its times.
+Either way no clip is cut there. `prepare` and `annotate` list these units. For each one, find the real spoken span
+from the audio (the stretches in `asr.json`, the envelope in `Snn-energy.npy`) and set it in `times`. `S01.jpg` shows the middle frame of every shot
 (`S01 #3 f574-681` = shot 3, native frames); `assets.jpg` shows every overlay PNG of the asset pack.
 
 ## Annotations (`annotate`)
@@ -61,6 +72,7 @@ One file for all sources; re-run `annotate` with the complete file after every c
           "cameras": [[1, 3, 5], [2, 4]],
           "speaker": "person:wu-yue", "speakers": {"U07": "person:crew-1"},
           "text": {"U12": "樾哥，", "U20": "", "U31": ["第一句，", "第二句。"]},
+          "times": {"U14": [22.29, 24.68]},
           "exclude": ["U09"],
           "beats": [{"units": "U02-U05", "kind": "talk", "role": "hook", "gist": "asks who still fails at the cold start and promises the fix"},
                     {"units": "U06", "kind": "talk", "role": "body", "topic": "chop-trees-first", "gist": "chop trees first at the start"},
@@ -84,6 +96,9 @@ One file for all sources; re-run `annotate` with the complete file after every c
   characters share the time between them. Library terms with digits take their
   library spelling on their own (金子六六六 -> `金子666`); the library is the repo's current
   `assets/text-library.json` plus the job's copy, so entries added after `init` apply on the next `annotate`.
+- `times`: the spoken span of a unit measured on the audio, `[start, end]` in source seconds, for a unit the catalog
+  flags with `! heard` or `! sound`. Its words are stretched onto it. A timed unit is trusted, so measure, never
+  guess: the span must hold exactly the unit's words, and it may not overlap the neighbouring units.
 - `exclude`: units that must never be used, e.g. beside a transition (zoom blur, flash) a sheet shows but the
   catalog missed. `exclude` and `speakers` name units by their current IDs (a split unit is `U31.1`...).
 - `beats`: the only material a plan may use: runs of whole units with `kind`, `role` and an English `gist` of at
@@ -181,6 +196,8 @@ look alike.
 Packaged montage videos are published as `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4` (older jobs keep
 `temp/packaged/`); `temp/delivery.json` lists them with their hashes. `temp/sheets/<plan_id>-final.jpg` shows each
 nameplate in the middle of its window (labelled with its spot), then each settled cue. Resolve all packaging errors.
+On every sheet check that no subtitle hides a person: `package` moves cues off faces and small figures itself and
+warns where it cannot; set that cue's `y` in the config and package again.
 B sides, end cards (尾板/落版), whole-program loudness and final names are added afterwards with gof-package.
 
 ## Revisions and reburns
@@ -188,4 +205,12 @@ B sides, end cards (尾板/落版), whole-program loudness and final names are a
 - Edit, swap or replace cuts: change the joins (`routes --joins`) or the plan, `render`, then `package`.
 - Subtitle reburn (the user edited `temp/subtitles/subtitle-<plan_id>.txt` or asks for a wording change): `package`.
   Edited text that differs from the transcript is kept and noted.
-- Sources must stay where they were; if one moved, `init` a new job.
+- Sources must stay where they were; if one moved, `init` a new job. When the user re-delivers the same footage with
+  only its audio changed (say, the baked-in BGM removed), first confirm the new file matches the old one frame for
+  frame (PSNR above 45 dB on the same frame numbers). Then point that source at the new file in every job sharing the
+  catalog: path, name, sha256, size and mtime in `job.json` (with a `source_replacements` note), and the path and
+  hash in `catalog/` and `reports/routes.json`. Then `prepare` recognizes that source again (its words came from
+  the old audio). Compare its units with the old catalog and fix the annotations it names. Then `check --plan`,
+  re-run `routes --joins` for any video that fails, `render` and `package`.
+- Clean renders crop the 4 right-most pixel columns (and 4 rows at the top and bottom, so the frame stays 9:16).
+  Many sources carry a green encoder edge there.

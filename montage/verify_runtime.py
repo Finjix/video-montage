@@ -14,7 +14,7 @@ def verify(feature="base") -> dict:
     failures = []
     for filename in (".claude/skills/video-montage/SKILL.md", "docs/workflow.md", "docs/editing.md",
                      "docs/packaging.md", "assets/runtime.json", "assets/text-library.json",
-                     "assets/rejected-source-intervals.json", "requirements.txt"):
+                     "assets/rejected-source-intervals.json", "requirements.txt", "requirements/asr.txt"):
         if not (ROOT / filename).is_file():
             failures.append(f"missing repo file: {filename}")
     if sys.version_info < (3, 13) or sys.maxsize <= 2**32:
@@ -36,7 +36,7 @@ def verify(feature="base") -> dict:
         for path in (ROOT / "assets/packaging/animations/parameters").glob("*.json"):
             visit(json.loads(path.read_text(encoding="utf-8")))
         info = runtime.status(feature)
-        failures.extend(f"not available: {name}" for name in info["missing"])
+        failures.extend(f"not cached: {name}" for name in info["missing"])
     except (OSError, ValueError, KeyError, runtime.RuntimeFailure) as exc:
         info = {}
         failures.append(str(exc))

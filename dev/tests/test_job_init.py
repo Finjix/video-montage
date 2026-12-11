@@ -57,6 +57,26 @@ class Init(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             JOB.init(self.order(), job)
 
+    def test_explicitly_omit_nameplate_but_keep_cast(self):
+        celebrity = {"person_id": "person:shi-liu-jie", "name": "石榴姐", "nameplate": False}
+        path, _ = JOB.init(self.order(celebrities=[celebrity]))
+        self.assertEqual(JOB.load(path)["celebrities"], [celebrity])
+
+    def test_position_share_decision_raises_both_position_limits(self):
+        from montage import batch
+        decisions = {"max_position_share": {"value": .5, "instruction": "放宽到够 100 条为止"}}
+        path, _ = JOB.init(self.order(decisions=decisions))
+        try:
+            JOB.load(path)
+            self.assertEqual((batch.LIMITS["same_position"], batch.LIMITS["position_share"]), (.5, .5))
+            self.assertAlmostEqual(batch.LIMITS["shared_time"], .85)
+            self.assertEqual((batch.LIMITS["opening"], batch.LIMITS["closing"]), (16, 32))
+        finally:
+            batch.configure({})
+        self.assertEqual(batch.LIMITS, batch.DEFAULT_LIMITS)
+        with self.assertRaises(ValueError):
+            JOB.init(self.order(decisions={"max_position_share": {"value": .2, "instruction": "x"}}))
+
 
 if __name__ == "__main__":
     unittest.main()

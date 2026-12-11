@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from montage import rules, text_library
+from montage import batch, rules, text_library
 from montage.common import LIBRARY, OUTPUT_ROOT, pool, read, sha, write
 
 STATE = "job.json"
@@ -17,6 +17,8 @@ DECISIONS = {
     "bgm_repetition": lambda v: v is True,
     "min_celebrities_per_output": lambda v: type(v) is int and 2 <= v <= 8,
     "max_celebrities_per_output": lambda v: type(v) is int and 1 <= v <= 8,
+    # the user's own raise of both 25% position limits for one batch (thin footage, a count the user insists on)
+    "max_position_share": lambda v: type(v) in (int, float) and .25 < v <= 1,
 }
 
 
@@ -108,6 +110,9 @@ def init(order: dict, job_dir: Path | None = None) -> tuple[Path, dict]:
     for row in order.get("celebrities", []):
         row = row if isinstance(row, dict) else {"person_id": row}
         nameplate = row.get("nameplate")
+        if nameplate is False and rules.person_id(row.get("person_id")) and str(row.get("name", "")).strip():
+            celebrities.append({"person_id": row["person_id"], "name": row["name"], "nameplate": False})
+            continue
         plate = Path(nameplate if isinstance(nameplate, str) else nameplate.get("path", "") if isinstance(nameplate, dict) else "")
         if not rules.person_id(row.get("person_id")) or not str(row.get("name", "")).strip() or not plate.is_file():
             problems.append(f"celebrity needs person_id (person:xxx), name and an existing nameplate PNG: {row}")
@@ -174,6 +179,7 @@ def load(job: Path) -> dict:
         if not file.is_file() or file.stat().st_size != source["size"] or (
                 file.stat().st_mtime_ns != source["mtime_ns"] and sha(file) != source["sha256"]):
             raise ValueError(f"source changed or missing: {file}")
+    batch.configure(state.get("decisions", {}))
     return state
 
 

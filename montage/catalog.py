@@ -11,6 +11,7 @@ import subprocess
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from fractions import Fraction
 from pathlib import Path
 
@@ -36,6 +37,10 @@ GROW_LEFT, GROW_RIGHT = 0.12, 0.25  # an island grows through audible onset/deca
 SILENT_EDGE = 0.045         # muted audio at every clip edge (the cut check reads 40 ms)
 BED_MARGIN = 6.0            # speech onset/decay rises this far above a music or ambience bed under the voice
 MAX_HEAD, MAX_TAIL = 0.45, 0.55  # longest pause kept before / after the speech of a clip
+HEARD_RECALL, HEARD_PRECISION = 0.5, 0.4   # share of a unit's text heard in its span alone / of what is heard there
+                                          # that is its text; below either, the span holds other words
+UNTIMED = 0.3               # audible sound this long beside a unit's protected span, before the neighbouring words: the
+                            # recognized times are off (speech said later or earlier) and no clip may be cut there
 STRONG = "。！？!?…"
 WEAK = "，、；：,;:"
 SHEET_TILE = (135, 240)
@@ -266,6 +271,46 @@ def island(env: np.ndarray, limit: float, start: float, end: float, lower: float
     return min(start, left * HOP), max(end, right * HOP)
 
 
+def sound_edge(env: np.ndarray, limit: float, edge: float, bound: float) -> float:
+    """Where audible sound starting at `edge` dies away towards `bound` (either direction), bridging dips shorter
+    than a pause."""
+    step, gap = (1 if bound >= edge else -1), round(ASR.PAUSE_MIN / HOP)
+    index = int(round(edge / HOP)) if step > 0 else int(round(edge / HOP)) - 1
+    reached, quiet = edge, 0
+    while 0 <= index < len(env) and (index * HOP < bound if step > 0 else (index + 1) * HOP > bound) and quiet < gap:
+        if env[index] > limit:
+            reached, quiet = ((index + 1) * HOP if step > 0 else index * HOP), 0
+        else:
+            quiet += 1
+        index += step
+    return min(reached, bound) if step > 0 else max(reached, bound)
+
+
+def apply_times(sid: str, units: list[dict], times: dict, duration: float) -> list[dict]:
+    """Spoken spans the agent measured on the audio: a unit's words are stretched onto [start, end]."""
+    unknown = set(times) - {unit["id"] for unit in units}
+    if unknown:
+        raise ValueError(f"{sid} times: unknown units {sorted(unknown)}")
+    result = []
+    for unit in units:
+        if unit["id"] not in times:
+            result.append(unit)
+            continue
+        start, end = times[unit["id"]]
+        if end > duration + 1e-6:
+            raise ValueError(f"{sid} times {unit['id']}: ends at {end} s, after the source ({duration:.2f} s)")
+        old_start, old_end = unit["words"][0]["start"], unit["words"][-1]["end"]
+        scale = (end - start) / max(old_end - old_start, 1e-6)
+        words = [{**word, "start": round(start + (word["start"] - old_start) * scale, 3),
+                  "end": round(start + (word["end"] - old_start) * scale, 3)} for word in unit["words"]]
+        result.append({**unit, "words": words, "timed": True})
+    for before, after in zip(result, result[1:]):
+        if (before.get("timed") or after.get("timed")) and before["words"][-1]["end"] > after["words"][0]["start"] + 1e-6:
+            raise ValueError(f"{sid} times: {before['id']} (to {before['words'][-1]['end']:.2f} s) overlaps {after['id']} "
+                             f"(from {after['words'][0]['start']:.2f} s); time both from the audio")
+    return result
+
+
 def unit_text(words: list[dict]) -> str:
     return "".join(word["word"] for word in words).strip()
 
@@ -281,6 +326,19 @@ def finish_units(units: list[dict], env: np.ndarray, clock: dict, series: tuple)
         upper = units[index + 1]["words"][0]["start"] if index + 1 < len(units) else clock["duration"]
         lo, hi = island(env, limit, words[0]["start"], words[-1]["end"], lower, upper)
         unit["protect"] = [round(max(lower, lo - LEAD), 3), round(min(upper, hi + TAIL), 3)]
+    for index, unit in enumerate(units):
+        # Sound no word covers right beside a unit means its times (or a neighbour's) are off: speech would be cut.
+        before = units[index - 1] if index else None
+        after = units[index + 1] if index + 1 < len(units) else None
+        unit["untimed"] = []
+        if not (unit.get("timed") or (after or {}).get("timed")):
+            reach = sound_edge(env, limit, unit["protect"][1], after["words"][0]["start"] if after else clock["duration"])
+            if reach - unit["protect"][1] >= UNTIMED:
+                unit["untimed"].append(["after", round(unit["protect"][1], 2), round(reach, 2)])
+        if not (unit.get("timed") or (before or {}).get("timed")):
+            reach = sound_edge(env, limit, unit["protect"][0], before["words"][-1]["end"] if before else 0.0)
+            if unit["protect"][0] - reach >= UNTIMED:
+                unit["untimed"].append(["before", round(reach, 2), round(unit["protect"][0], 2)])
     adjacent, endpoint = mask_cuts(series[0], series[1], clock["cuts"])
     zoom = zooming(series[2] if len(series) > 2 else None, clock["frames"], clock["cuts"])
     edge = edge_frames(fps)
@@ -290,11 +348,15 @@ def finish_units(units: list[dict], env: np.ndarray, clock: dict, series: tuple)
         after = units[index + 1]["words"][0]["start"] if index + 1 < len(units) else clock["duration"]
         first = math.ceil(max(before, unit["protect"][0] - MAX_HEAD) * fps - 1e-9)
         last = math.floor((unit["protect"][0] - SILENT_EDGE) * fps + 1e-9)
-        unit["in_frames"] = ranges(f for f in range(max(0, first), last + 1) if head_stable(adjacent, endpoint, f, edge, zoom))
+        sides = {side for side, *_ in unit["untimed"]}
+        unit["in_frames"] = [] if "before" in sides else \
+            ranges(f for f in range(max(0, first), last + 1) if head_stable(adjacent, endpoint, f, edge, zoom))
         first = math.ceil((unit["protect"][1] + SILENT_EDGE) * fps - 1e-9)
-        last = math.floor(min(after, unit["protect"][1] + MAX_TAIL) * fps + 1e-9)
-        unit["out_frames"] = ranges(f for f in range(first, min(clock["frames"], last) + 1)
-                                    if tail_stable(adjacent, endpoint, f, edge, zoom))
+        last = math.floor(min(after, unit["protect"][1] + MAX_TAIL) * fps + 1e-6)
+        if index + 1 == len(units):              # speech running to the source's end may end with it (nothing follows)
+            first, last = min(first, clock["frames"]), max(last, clock["frames"])
+        unit["out_frames"] = [] if "after" in sides else ranges(f for f in range(first, min(clock["frames"], last) + 1)
+                                                                  if tail_stable(adjacent, endpoint, f, edge, zoom))
         unit["text"] = unit_text(unit["words"])
         unit["start"], unit["end"] = unit["words"][0]["start"], unit["words"][-1]["end"]
     return units
@@ -475,7 +537,7 @@ def recognition_context(order: dict, library: dict) -> str:
 
 
 def prepare(job: Path, state: dict, *, fresh: bool = False) -> dict:
-    """Pictures are analysed on the CPU workers while Gemini transcribes the speech.
+    """Pictures are analysed on the CPU workers while speech is recognized on the GPU.
 
     Speech results are reused on a re-run (unit IDs, and the annotations keyed by them, stay valid) unless `fresh`.
     """
@@ -483,7 +545,8 @@ def prepare(job: Path, state: dict, *, fresh: bool = False) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     sources = state["sources"]
     previous = read(directory / "asr.json") if (directory / "asr.json").is_file() and not fresh else {}
-    reuse = previous.get("_sources") == {s["id"]: s["sha256"] for s in sources}
+    known = previous.get("_sources", {})
+    kept = [source["id"] in previous and known.get(source["id"]) == source["sha256"] for source in sources]
     with pool(len(sources)) as executor:
         clocks = list(executor.map(lambda source: video_clock(Path(source["path"])), sources))
         futures = [executor.submit(analyse, source, clock, directory) for source, clock in zip(sources, clocks)]
@@ -493,19 +556,35 @@ def prepare(job: Path, state: dict, *, fresh: bool = False) -> dict:
         envelopes = [energy(audio) for audio in samples]
         for source, env in zip(sources, envelopes):
             np.save(directory / f"{source['id']}-energy.npy", env)
-        if reuse:
-            log("prepare: reusing the recognized speech of this job")
-            words = [previous[source["id"]]["words"] for source in sources]
-        else:
-            log("prepare: transcribing speech with Gemini")
-            library = text_library.load(job)
+        context = recognition_context(state["order"], text_library.load(job))
+        rows = [dict(previous[source["id"]]) if keep else None for source, keep in zip(sources, kept)]
+        fresh_ids = [index for index, keep in enumerate(kept) if not keep]
+        if len(fresh_ids) < len(sources):
+            log(f"prepare: reusing the recognized speech of {len(sources) - len(fresh_ids)} sources")
+        if fresh_ids:
+            log(f"prepare: recognizing speech of {len(fresh_ids)} sources")
             started = time.monotonic()
-            heard = ASR.recognize(samples, recognition_context(state["order"], library))
-            words = [ASR.snap(w, env, threshold(env), len(audio) / ASR.SAMPLE_RATE, HOP)
-                     for w, env, audio in zip(heard, envelopes, samples)]
-            log(f"prepare: speech recognized for {len(sources)} sources ({time.monotonic() - started:.1f} s)")
+            for index, words in zip(fresh_ids, ASR.recognize([samples[i] for i in fresh_ids], context)):
+                rows[index] = {"words": words}
+            log(f"prepare: speech recognized for {len(fresh_ids)} sources ({time.monotonic() - started:.1f} s)")
+        # Whole-source times drift by up to a clause: re-time the words by the stretches each is heard in.
+        # Speech kept from an earlier run keeps its units (annotations refer to their IDs).
+        todo = [index for index, row in enumerate(rows) if "stretches" not in row]
+        if todo:
+            started = time.monotonic()
+            heard = ASR.hear_stretches([samples[i] for i in todo],
+                                       [ASR.stretches(envelopes[i], threshold(envelopes[i]), HOP) for i in todo], context)
+            for index, pieces in zip(todo, heard):
+                row, env = rows[index], envelopes[index]
+                if kept[index] and "split" not in row:
+                    row["split"] = [len(unit["words"]) for unit in split_units(row["words"])]
+                duration = len(samples[index]) / ASR.SAMPLE_RATE
+                row["stretches"] = pieces
+                row["words"] = ASR.snap(ASR.anchor(row["words"], pieces, duration), env, threshold(env), duration, HOP)
+            log(f"prepare: speech of {len(todo)} sources anchored to {sum(map(len, heard))} stretches "
+                f"({time.monotonic() - started:.1f} s)")
         analysed = [future.result() for future in futures]
-    raw = {row["id"]: {"words": w} for row, w in zip(analysed, words)}
+    raw = {row["id"]: speech for row, speech in zip(analysed, rows)}
     write(directory / "asr.json", {**raw, "_sources": {s["id"]: s["sha256"] for s in sources}})
     if (directory / "sources.json").is_file():
         keep_shot_notes(job, read(directory / "sources.json"), analysed)
@@ -525,13 +604,13 @@ def check_annotations(value: dict, state: dict) -> dict:
     if not isinstance(value, dict) or not isinstance(value.get("sources", {}), dict):
         raise ValueError("annotations need {\"sources\": {\"S01\": {...}}}")
     known = {row["id"] for row in state["sources"]}
-    allowed = {"people", "speaker", "shots", "cameras", "text", "speakers", "exclude", "notes", "beats"}
+    allowed = {"people", "speaker", "shots", "cameras", "text", "times", "speakers", "exclude", "notes", "beats"}
     for sid, row in value["sources"].items():
         if sid not in known:
             raise ValueError(f"unknown source {sid}")
         if not isinstance(row, dict) or set(row) - allowed:
             raise ValueError(f"{sid}: allowed fields are {sorted(allowed)}")
-        shapes = {"people": list, "shots": dict, "cameras": list, "speakers": dict, "text": dict, "exclude": list}
+        shapes = {"people": list, "shots": dict, "cameras": list, "speakers": dict, "text": dict, "times": dict, "exclude": list}
         for field, kind in shapes.items():
             if not isinstance(row.get(field, kind()), kind):
                 raise ValueError(f"{sid} {field}: expected a {'list' if kind is list else 'mapping'} (see the annotation format)")
@@ -569,14 +648,27 @@ def check_annotations(value: dict, state: dict) -> dict:
                        *([row["speaker"]] if row.get("speaker") else []), *row.get("speakers", {}).values()]:
             if not rules.person_id(person):
                 raise ValueError(f"{sid}: person IDs look like person:wu-yue, got {person!r}")
+        for key, span in row.get("times", {}).items():
+            if not (isinstance(span, list) and len(span) == 2 and all(type(t) in (int, float) for t in span)
+                    and 0 <= span[0] < span[1]):
+                raise ValueError(f"{sid} times {key}: the spoken span measured on the audio, [start, end] in source seconds")
         for key, text in row.get("text", {}).items():
             if not (isinstance(text, str) or (isinstance(text, list) and text and all(isinstance(t, str) and t.strip() for t in text))):
                 raise ValueError(f"{sid} {key}: corrected text is a string ('' deletes the unit) or a list of strings (splits it)")
     return value
 
 
-def raw_units(words: list[dict]) -> list[dict]:
-    units = split_units(words)
+def raw_units(words: list[dict], split: list[int] | None = None) -> list[dict]:
+    """Units of the recognized words: clauses, or the word counts `split` keeps from an earlier run."""
+    if split and sum(split) == len(words):
+        units, cursor = [], 0
+        for count in split:
+            taken, cursor = words[cursor:cursor + count], cursor + count
+            following = words[cursor] if cursor < len(words) else None
+            gap = following["start"] - taken[-1]["end"] if following else math.inf
+            units.append({"words": taken, "sentence_end": taken[-1]["word"].rstrip().endswith(tuple(STRONG)) or gap >= SENTENCE_PAUSE})
+    else:
+        units = split_units(words)
     for number, unit in enumerate(units, 1):
         unit["id"] = f"U{number:02d}"
     return units
@@ -657,8 +749,9 @@ def build(job: Path, state: dict) -> dict:
         series = np.load(directory / f"{sid}.npz")
         merged = {int(number) for number, row in note.get("shots", {}).items() if row.get("merge")}
         cuts = [cut for number, cut in enumerate(source["cuts"], 2) if number not in merged]
-        units = apply_text(sid, raw_units(raw[sid]["words"]), note.get("text", {}))
+        units = apply_text(sid, raw_units(raw[sid]["words"], raw[sid].get("split")), note.get("text", {}))
         units = [{**unit, "words": text_library.respell(unit["words"], spellings)} for unit in units]
+        units = apply_times(sid, units, note.get("times", {}), source["duration"])
         # A merged detection (flash, fast motion) is no camera change: it stays an unstable edge, not a masked cut.
         units = finish_units(units, env, {**source, "cuts": cuts},
                              (series["adjacent"], series["endpoint"], series["zoom"] if "zoom" in series.files else None))
@@ -695,16 +788,79 @@ def build(job: Path, state: dict) -> dict:
                                                       "duration", "width", "height", "sheet")}
                        | {"cuts": cuts, "shots": shots, "units": units, "beats": beats,
                           "annotated": sid in annotations["sources"]})
+    hear(job, state, catalog)
     value = {"sources": catalog, "annotations_digest": digest(annotations)}
     write(directory / "catalog.json", value)
     (directory / "catalog.md").write_text(markdown(value, registered), encoding="utf-8")
     return value
 
 
+DIGITS = "零一二三四五六七八九"
+
+
+def spoken_number(match: re.Match) -> str:
+    """An Arabic number as it is said (32 -> 三十二, 4 -> 四), so 32个 and 三十二个 compare equal."""
+    value = int(match[0])
+    if value >= 10000:
+        return "".join(DIGITS[int(d)] for d in match[0])
+    parts, zero = [], False
+    for unit, size in (("千", 1000), ("百", 100), ("十", 10), ("", 1)):
+        digit, value = divmod(value, size)
+        if digit:
+            parts.append(("零" if zero and parts else "") + ("" if unit == "十" and digit == 1 and not parts else DIGITS[digit]) + unit)
+            zero = False
+        elif parts:
+            zero = True
+    return "".join(parts) or "零"
+
+
+def heard_match(text: str, heard: str) -> tuple[float, float]:
+    """(share of `text` found in `heard`, share of `heard` that is `text`), letters only, in order."""
+    want, got = (ASR._folded(re.sub(r"\d+", spoken_number, value)) for value in (text, heard))
+    if not want:
+        return 1.0, 1.0
+    same = sum(block.size for block in SequenceMatcher(None, want, got, autojunk=False).get_matching_blocks())
+    return same / len(want), same / len(got) if got else 0.0
+
+
+def hear(job: Path, state: dict, catalog: list[dict]) -> None:
+    """Transcribe the protected span of every unit in a beat on its own (what a clip lets the viewer hear) and block
+    cuts at a unit whose span holds other words: the recognized times are off, often by a whole clause. Spans the
+    agent timed are not checked. Results are cached per source hash and span."""
+    path = job / "catalog/heard.json"
+    cache = read(path) if path.is_file() else {}
+    wanted = []
+    for source in catalog:
+        planned = {uid for beat in source["beats"] for uid in beat["units"]}
+        for unit in source["units"]:
+            if unit["id"] in planned and not unit.get("timed") and not unit["excluded"]:
+                wanted.append((source, unit, f"{source['sha256'][:16]}:{unit['protect'][0]:.2f}-{unit['protect'][1]:.2f}"))
+    missing = {key: (source, unit) for source, unit, key in wanted if key not in cache}
+    if missing:
+        log(f"catalog: hearing {len(missing)} unit spans on their own")
+        context = recognition_context(state["order"], text_library.load(job))
+        paths = {source["id"]: source["path"] for source, _ in missing.values()}
+        with ThreadPoolExecutor(4) as decoder:
+            audio = dict(zip(paths, decoder.map(lambda sid: audio_samples(Path(paths[sid])), paths)))
+        items = list(missing.values())
+        heard = ASR.hear_stretches([audio[source["id"]] for source, _ in items],
+                                   [[tuple(unit["protect"])] for _, unit in items], context)
+        cache.update(zip(missing, (rows[0][2] for rows in heard)))
+        write(path, cache)
+    for source, unit, key in wanted:
+        recall, precision = heard_match(unit["text"], cache[key])
+        if recall < HEARD_RECALL or precision < HEARD_PRECISION:
+            unit["heard"] = cache[key]
+            unit["in_frames"], unit["out_frames"] = [], []
+
+
 def markdown(catalog: dict, registered: set[str]) -> str:
     lines = ["# Source catalog", "",
              "Units are clauses; `|` marks a sentence end. `in`/`out`: the clip may start before / end after this unit",
-             "(clean silence and a stable picture). `x` excluded, `R` user-rejected interval, `*` corrected text.",
+             "(clean silence and a stable picture). `x` excluded, `R` user-rejected interval, `*` corrected text,",
+             "`t` times measured by the agent. `! sound` lines: audio no word covers beside the unit (its recognized times",
+             "are off); no clip is cut there until `times` gives the spoken span measured on the audio. `! heard` lines: the",
+             "unit's span played alone holds other words (times off by a clause); it cannot start or end a clip until timed.",
              "`>> Bnn` opens a beat the agent defined (kind/role #topic: gist); units outside every beat cannot be planned.", ""]
     for source in catalog["sources"]:
         fps = source["fps_num"] / source["fps_den"]
@@ -735,9 +891,16 @@ def markdown(catalog: dict, registered: set[str]) -> str:
             last = math.ceil(unit["end"] * fps)
             shot_numbers = [shot["number"] for shot in source["shots"] if shot["start"] < last and shot["end"] > first]
             flags = ("in " if unit["in_frames"] else "-- ") + ("out" if unit["out_frames"] else "---")
-            marks = ("x" if unit["excluded"] else "") + ("R" if unit["rejected"] else "") + ("*" if unit.get("edited") else "")
+            marks = ("x" if unit["excluded"] else "") + ("R" if unit["rejected"] else "") + ("*" if unit.get("edited") else "") \
+                + ("t" if unit.get("timed") else "")
             speaker = f" [{unit['speaker'].split(':', 1)[1]}]" if unit.get("speaker") and unit["speaker"] not in registered else ""
             lines.append(f"{unit['id']:<6} {unit['start']:6.2f}-{unit['end']:6.2f}  {flags}  sh{','.join(map(str, shot_numbers)):<6}"
                          f"{marks:<3} {unit['text']}{' |' if unit['sentence_end'] else ''}{speaker}")
+            if "heard" in unit:
+                lines.append(f"       ! heard in {unit['protect'][0]:.2f}-{unit['protect'][1]:.2f}: {unit['heard'] or '(no speech)'}"
+                             f" -- listen, then set times.{unit['id']}")
+            for side, start, end in unit.get("untimed", []):
+                lines.append(f"       ! sound {start:.2f}-{end:.2f} {side} the words that no word covers: listen, then set "
+                             f"times.{unit['id']} (cannot {'end' if side == 'after' else 'start'} a clip here)")
         lines.append("")
     return "\n".join(lines)

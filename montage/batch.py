@@ -9,11 +9,29 @@ from montage.rules import normalize
 # same_position: two videos may share material at no more than 25% of their positions (the user's control rate);
 # position_share: one piece of material may sit at one position in no more than 25% of the batch.
 LIMITS = {"unit": 30, "text": 30, "opening": 8, "opening_family": 8, "opening_pair": 10, "closing": 16,
-          "middle": 3, "same_position": .25, "position_share": .25, "similarity": .93}
+          "middle": 3, "same_position": .25, "position_share": .25, "similarity": .93, "shared_time": .6}
+
+
+DEFAULT_LIMITS = dict(LIMITS)
 
 
 def limits(decisions: dict) -> dict:
-    return dict(LIMITS)
+    """The batch limits under the user's decisions: `max_position_share` raises both position limits, the shared
+    running time by the same step and the opening/closing reuse counts in proportion."""
+    cap = dict(DEFAULT_LIMITS)
+    if share := decisions.get("max_position_share", {}).get("value"):
+        cap["same_position"] = cap["position_share"] = float(share)
+        cap["shared_time"] = min(1.0, DEFAULT_LIMITS["shared_time"] + float(share) - DEFAULT_LIMITS["same_position"])
+        scale = float(share) / DEFAULT_LIMITS["same_position"]
+        for name in ("opening", "opening_family", "opening_pair", "closing"):
+            cap[name] = int(DEFAULT_LIMITS[name] * scale)
+    return cap
+
+
+def configure(decisions: dict) -> None:
+    """Apply the job's decisions to the module limits every command of this process reads."""
+    LIMITS.clear()
+    LIMITS.update(limits(decisions))
 
 
 def positions(count: int) -> list[tuple[str, int]]:

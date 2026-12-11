@@ -18,7 +18,7 @@ from PIL import Image
 from montage import catalog
 from montage.common import ROOT, sha
 
-VERSION = 2
+VERSION = 3          # 3: the plate shrinks (SCALES) when every spot touches a face
 WIDTH, HEIGHT = 1440, 2560
 SPOTS = ("upper-left", "upper-right", "lower-left", "lower-right")
 # Settled subtitles start at y >= 1648 and entrances reach 1561 for a few frames; a lower plate ends above them.
@@ -60,6 +60,25 @@ def trim(nameplate: dict, person_id: str, folder: Path) -> dict:
             "width": plate.width, "height": plate.height}
 
 
+SCALES = (1., .85, .7, .6)   # plate sizes tried in turn while every spot still touches a face
+
+
+def scaled(plate: dict, factor: float, folder: Path) -> dict:
+    """The trimmed plate at `factor` of its size (saved beside it), designed position kept at the same margins."""
+    if factor == 1:
+        return plate
+    with Image.open(plate["path"]) as image:
+        small = image.resize((round(image.width * factor), round(image.height * factor)), Image.LANCZOS)
+    buffer = io.BytesIO()
+    small.save(buffer, format="PNG")
+    target = folder / f"{Path(plate['path']).stem}-{round(factor * 100)}.png"
+    if not target.is_file() or target.read_bytes() != buffer.getvalue():
+        partial = target.with_name(f".{target.name}.partial")
+        partial.write_bytes(buffer.getvalue())
+        os.replace(partial, target)
+    return {**plate, "path": str(target), "sha256": sha(target), "width": small.width, "height": small.height}
+
+
 def spots(plate: dict) -> dict[str, tuple[int, int]]:
     """The spots with no speaker to stand beside: left and right keep the artwork's side margin, upper is its
     designed height, lower ends above the subtitles."""
@@ -99,6 +118,37 @@ def faces(video: Path, numbers: list[int]) -> dict[int, list[tuple[float, float,
         found[number] = [((x - .15 * w) * scale, (y - .35 * h) * scale, (x + 1.15 * w) * scale, (y + 1.1 * h) * scale)
                          for x, y, w, h in (rows[:, :4].tolist() if rows is not None else [])]
     return found
+
+
+FIGURE = .12         # a face narrower than this share of the frame belongs to a small figure (a wide shot)
+BODY = 5.            # a small figure's body reaches this many face heights below the face box
+
+
+def figures(boxes) -> list[tuple[float, float, float, float]]:
+    """What a subtitle must leave clear: every face, and for a small figure in a wide shot its whole body."""
+    result = []
+    for left, top, right, bottom in boxes:
+        result.append((left, top, right, bottom))
+        width, height = right - left, bottom - top
+        if width < FIGURE * WIDTH:
+            centre = (left + right) / 2
+            result.append((centre - 1.6 * width, top, centre + 1.6 * width, min(HEIGHT, bottom + BODY * height)))
+    return result
+
+
+MEDIUM = .3           # a face narrower than this (and wider than FIGURE) is a medium shot: its body shows below it
+MEDIUM_BODY = 4.      # face heights of body below a medium-shot face that a subtitle should rather leave clear
+
+
+def bodies(boxes) -> list[tuple[float, float, float, float]]:
+    """The bodies of medium-shot people (below the face): kept clear of subtitles where some height allows it."""
+    result = []
+    for left, top, right, bottom in boxes:
+        width, height = right - left, bottom - top
+        if FIGURE * WIDTH <= width < MEDIUM * WIDTH:
+            centre = (left + right) / 2
+            result.append((centre - 1.5 * width, bottom, centre + 1.5 * width, min(HEIGHT, bottom + MEDIUM_BODY * height)))
+    return result
 
 
 def cover(opaque: np.ndarray, spot: tuple[int, int], boxes) -> float:

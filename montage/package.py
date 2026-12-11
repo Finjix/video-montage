@@ -26,7 +26,12 @@ from montage.common import FFMPEG, digest, log, pool, probe, read, run, sha, wri
 from montage.packaging import design, design_renderer, flower_effects, nameplates, segmentation
 from montage.packaging import fonts as subtitle_fonts
 
-VERSION = 3
+VERSION = 4
+# A cue moves off the people it would cover: its own height first, then the nearest clear one of these (the
+# subtitle band runs between the text pin and the disclaimer); a cue whose y the config sets stays where it is.
+CUE_YS = (.69, .73, .77, .81, .85, .65, .61, .57, .53)
+PEOPLE_EVERY = 12   # frame step of the people samples over a clean video
+PEOPLE_VERSION = 1
 SRT_TIME = re.compile(r"(\d{2}):(\d{2}):(\d{2}),(\d{3})")
 ENTRANCE_CYCLE = ("bounce_up", "ice_drift", "shout_wave")
 SHOUT_MAX_CHARS = 5
@@ -137,6 +142,76 @@ def apply_overrides(value: dict, overrides: list[dict], cues: list[dict]) -> lis
         if layout:
             target["layout"] = layout
     return warnings
+
+
+def cue_box(row: dict, cue: dict, font: str, y: float) -> tuple[float, float, float, float]:
+    """The settled cue's box in frame pixels at height `y` (one line, the larger game-name size)."""
+    size = subtitle_fonts.pixels(font, 9)
+    layout = row.get("layout") or {}
+    width = min(segmentation.character_count(cue["text"]) * size * 1.05 + 40,
+                layout.get("max_width", .9) * nameplates.WIDTH)
+    x, centre = layout.get("x", .5) * nameplates.WIDTH, y * nameplates.HEIGHT
+    return x - width / 2, centre - .75 * size, x + width / 2, centre + .75 * size
+
+
+def covered(box, people) -> float:
+    """The largest share of one person box that `box` hides."""
+    worst = 0.
+    for left, top, right, bottom in people:
+        width, height = min(box[2], right) - max(box[0], left), min(box[3], bottom) - max(box[1], top)
+        if width > 0 and height > 0:
+            worst = max(worst, width * height / max(1., (right - left) * (bottom - top)))
+    return worst
+
+
+def cue_height(row: dict, cue: dict, font: str, people: list, start: float, bodies: list = ()) -> tuple[float, float]:
+    """The height nearest the cue's own that covers no person (faces, small figures) and, where it can, no body of a
+    medium shot either; else the one covering least. Returns the height and the person cover left there."""
+    order = [start] + sorted((y for y in CUE_YS if y != start), key=lambda y: (y < start, abs(y - start)))
+    scored = [(covered(cue_box(row, cue, font, y), people), covered(cue_box(row, cue, font, y), bodies), rank, y)
+              for rank, y in enumerate(order)]
+    hard, soft, _, y = min(scored, key=lambda row: (row[0], row[1] > 0, row[1] if row[0] or row[1] else 0, row[2]))
+    return y, hard
+
+
+def people_samples(item: dict) -> dict[int, list]:
+    """Faces on every PEOPLE_EVERY-th frame of the clean video, reused while the clean video is unchanged."""
+    known = (item["previous"] or {}).get("people") or {}
+    if known.get("version") == PEOPLE_VERSION and known.get("clean") == item["clean_sha256"]:
+        return {int(n): [tuple(b) for b in boxes] for n, boxes in known["frames"].items()}
+    numbers = sorted({*range(0, item["frames"], PEOPLE_EVERY), item["frames"] - 1})
+    found = {}
+    for start in range(0, len(numbers), 24):  # one FFmpeg select expression per chunk stays short
+        found.update(nameplates.faces(Path(item["clean"]), numbers[start:start + 24]))
+    return found
+
+
+def place_cues(items: list[dict], cues_by_output: list[list[dict]], fixed: set, warnings: dict[str, list[str]]) -> None:
+    """Move every cue off the faces and small figures it would cover on the frames it shows (sheets show the result)."""
+    log(f"package: finding people under the subtitles of {len(items)} outputs")
+    with pool(max(1, len(items))) as executor:
+        found = list(executor.map(people_samples, items))
+    for item, cues, frames in zip(items, cues_by_output, found):
+        item["people"] = {"version": PEOPLE_VERSION, "clean": item["clean_sha256"],
+                          "frames": {str(n): [list(b) for b in boxes] for n, boxes in frames.items()}}
+        numbers = sorted(frames)
+        font = item["design"]["font"]
+        for index, (row, cue) in enumerate(zip(item["design"]["cues"], cues), 1):
+            if (item["plan_id"], index) in fixed:
+                continue
+            first, last = cue["start_ms"] * 60 / 1000, cue["end_ms"] * 60 / 1000
+            window = [n for n in numbers if first <= n < last] or [min(numbers, key=lambda n: abs(n - first))]
+            steady = nameplates.steady(frames, window).values()
+            people = [box for boxes in steady for box in nameplates.figures(boxes)]
+            bodies = [box for boxes in steady for box in nameplates.bodies(boxes)]
+            start = (row.get("layout") or {}).get("y", .69)
+            y, cover = cue_height(row, cue, font, people, start, bodies)
+            if y != start:
+                row["layout"] = {**(row.get("layout") or {}), "y": y}
+            if cover:
+                warnings.setdefault(item["plan_id"], []).append(
+                    f"cue {index} ({cue['text']}) covers {cover:.0%} of a person at every height; check sheets/"
+                    f"{item['plan_id']}-final.jpg and set its y in outputs.{item['plan_id']}.cues")
 
 
 def balance_entrances(values: list[dict], cues_by_output: list[list[dict]]) -> None:
@@ -273,7 +348,7 @@ def finish(item: dict, work: Path) -> dict:
         result = item["previous"]
         if Path(result["path"]).is_file() and sha(Path(result["path"])) == result["sha256"]:
             log(f"package: {item['plan_id']} unchanged")
-            return {**result, "bgm_auto": item["bgm_auto"], "nameplates": item["nameplates"], "reused": True}
+            return {**result, "bgm_auto": item["bgm_auto"], "nameplates": item["nameplates"], "people": item.get("people"), "reused": True}
     result = encode(item, work, staged)
     loudness = correct_loudness(item, staged, work)
     errors = []
@@ -297,7 +372,7 @@ def finish(item: dict, work: Path) -> dict:
             "clean": {"path": item["clean"], "sha256": item["clean_sha256"]}, "subtitle": item["subtitle"],
             "lufs": loudness["lufs"], "true_peak": loudness["true_peak"], "voice_gain_db": item["voice_gain_db"],
             "bgm": item["bgm"], "voice_over_music_db": item["voice_over_music_db"], "bgm_auto": item["bgm_auto"],
-            "nameplates": item["nameplates"], **result}
+            "nameplates": item["nameplates"], "people": item.get("people"), **result}
 
 
 def final_sheet(row: dict, video: Path, target: Path) -> None:
@@ -337,7 +412,7 @@ def prepare_items(job: Path, state: dict, config: dict) -> tuple[list[dict], dic
     manifest_path = job / "delivery.json"
     previous = {row["plan_id"]: row for row in read(manifest_path)["outputs"]} if manifest_path.is_file() else {}
     items, errors, warnings = [], {}, {}
-    cues_by_output, values = [], []
+    cues_by_output, values, fixed = [], [], set()
     for ordinal, pid in enumerate(plan_ids):
         if pid not in by_id:
             errors[pid] = ["no clean video: run render for this plan first"]
@@ -363,6 +438,7 @@ def prepare_items(job: Path, state: dict, config: dict) -> tuple[list[dict], dic
         games = [g for g in games_all if g in speech]
         value = default_design(cues, games, ordinal, own.get("font", defaults.get("font", "w8")),
                                own.get("game_flower", defaults.get("game_flower", "ice2")))
+        fixed.update((pid, row["index"]) for row in own.get("cues", []) if isinstance(row, dict) and "y" in row)
         try:
             notes += apply_overrides(value, own.get("cues", []), cues)
         except ValueError as error:
@@ -370,13 +446,14 @@ def prepare_items(job: Path, state: dict, config: dict) -> tuple[list[dict], dic
         layers = []
         spots = own.get("nameplates", {})
         try:
-            people = [window["person_id"] for window in output["nameplates"]]
+            windows = [window for window in output["nameplates"] if sources[window["person_id"]] is not False]
+            people = [window["person_id"] for window in windows]
             if not isinstance(spots, dict) or any(spot not in nameplates.SPOTS for spot in spots.values()):
                 raise ValueError(f"outputs.{pid}.nameplates maps person IDs to one of {', '.join(nameplates.SPOTS)}")
             if set(spots) - set(people):
                 raise ValueError(f"outputs.{pid}.nameplates names {', '.join(sorted(set(spots) - set(people)))}, who has no "
                                  f"nameplate in {pid} (nameplates: {', '.join(people)})")
-            for window in output["nameplates"]:
+            for window in windows:
                 person = window["person_id"]
                 if person not in plates:
                     plates[person] = nameplates.trim(sources[person], person, job / "nameplates")
@@ -405,6 +482,9 @@ def prepare_items(job: Path, state: dict, config: dict) -> tuple[list[dict], dic
         if notes:
             warnings[pid] = notes
     balance_entrances(values, cues_by_output)
+    placeable = [(item, cues) for item, cues in zip(items, cues_by_output) if item["plan_id"] not in errors]
+    if placeable:
+        place_cues([item for item, _ in placeable], [cues for _, cues in placeable], fixed, warnings)
     prepared = []
     for item, cues in zip(items, cues_by_output):
         try:
@@ -464,15 +544,28 @@ def place_nameplates(items: list[dict], plates: dict[str, dict], warnings: dict[
         item["plate_rows"] = [rows.get(window(layer)) for layer in item["plates"]]
         if None in item["plate_rows"]:
             todo.append(item)
-    masks = {person: nameplates.mask(plate) for person, plate in plates.items()} if todo else {}
+    folder = Path(next(iter(plates.values()))["path"]).parent if plates else None
+    sizes = {(person, factor): nameplates.scaled(plate, factor, folder)
+             for person, plate in plates.items() for factor in nameplates.SCALES} if todo else {}
+    masks = {key: nameplates.mask(plate) for key, plate in sizes.items()}
 
     def detect(item):
         found = nameplates.faces(Path(item["clean"]), sorted({n for layer in item["plates"] for n in nameplates.samples(layer)}))
         rows = []
         for layer in item["plates"]:
-            spot, where = nameplates.place(plates[layer["person_id"]], masks[layer["person_id"]], found, nameplates.samples(layer))
+            # Full size where a spot leaves the faces clear; else the plate shrinks until one does (else least cover).
+            tried = []
+            for factor in nameplates.SCALES:
+                plate = sizes[(layer["person_id"], factor)]
+                spot, where = nameplates.place(plate, masks[(layer["person_id"], factor)], found, nameplates.samples(layer))
+                tried.append((factor, plate, spot, where))
+                if where[spot]["cover"] <= nameplates.CLEAR:
+                    break
+            factor, plate, spot, where = next((t for t in tried if t[3][t[2]]["cover"] <= nameplates.CLEAR),
+                                              min(tried, key=lambda t: t[3][t[2]]["cover"]))
             rows.append({"person_id": layer["person_id"], "start_frame": layer["start_frame"],
-                         "end_frame_exclusive": layer["end_frame_exclusive"], "plate": layer["sha256"], "auto": spot, "spots": where})
+                         "end_frame_exclusive": layer["end_frame_exclusive"], "plate": layer["sha256"], "auto": spot, "spots": where,
+                         "scale": factor, "scaled": {"path": plate["path"], "sha256": plate["sha256"]}})
         return rows
     if todo:
         log(f"package: finding faces under {sum(len(item['plates']) for item in todo)} nameplates")
@@ -485,7 +578,8 @@ def place_nameplates(items: list[dict], plates: dict[str, dict], warnings: dict[
             configured = layer["position"] is not None
             chosen = layer["position"] or row["auto"]
             cover = {spot: value["cover"] for spot, value in row["spots"].items()}
-            layer.update(position=chosen, x=row["spots"][chosen]["x"], y=row["spots"][chosen]["y"])
+            layer.update(position=chosen, x=row["spots"][chosen]["x"], y=row["spots"][chosen]["y"],
+                         path=row["scaled"]["path"], sha256=row["scaled"]["sha256"])
             rows.append({**row, "position": chosen, "configured": configured})
             clear = [spot for spot in nameplates.preference(plates[layer["person_id"]]) if cover[spot] <= nameplates.CLEAR]
             where = f"nameplate {layer['person_id']} (f{layer['start_frame']}-{layer['end_frame_exclusive'] - 1})"
@@ -493,7 +587,7 @@ def place_nameplates(items: list[dict], plates: dict[str, dict], warnings: dict[
             if cover[chosen] <= nameplates.CLEAR or (configured and not clear):
                 continue
             if not configured:
-                note = (f"{where} touches a face at every spot (least: {chosen} {cover[chosen]:.0%}); check its tile "
+                note = (f"{where} touches a face at every spot even at {row['scale']:.0%} size (least: {chosen} {cover[chosen]:.0%}); check its tile "
                         f"in sheets/{item['plan_id']}-final.jpg and set outputs.{item['plan_id']}.nameplates if another spot reads better")
             else:
                 note = f"{where} at {chosen} covers {cover[chosen]:.0%} of a face" + (f"; {clear[0]} is clear" if clear else "")

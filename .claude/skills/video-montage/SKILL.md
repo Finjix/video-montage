@@ -11,12 +11,12 @@ description: Produce or revise batches of Chinese 混剪 videos on Windows. Cut 
 - Every command: `python -m montage <command> --job-dir <job_dir> ...` with the system Python (64-bit, 3.13+) and
   the system FFmpeg/FFprobe on PATH; no virtual environment. Packages are installed system-wide once with
   `python -m pip install -r requirements.txt`; if one is missing, install it that way. Beyond that, never install
-  packages yourself; animation tables download into `runtime-cache/` on first use. Results go to stdout, progress
-  to stderr.
-- Speech is transcribed by Gemini during `prepare` (no local speech model); it uses the Gemini key shared with
-  video-boomer. `runtime error: no Gemini key`: ask the user for the key and store it with
-  `python -m montage gemini-key <key>`; never print or write the key anywhere else. `prepare` takes 2-4 min per
-  10 sources; wait for it (settle the BGM meanwhile).
+  packages yourself: the speech libraries (PyTorch, CUDA or CPU build chosen automatically) install into the system
+  Python on first use, and the speech models and animation tables download into `runtime-cache/`. Results go to
+  stdout, progress to stderr.
+- Speech is recognized locally by Qwen3-ASR during `prepare`. The first `prepare` on a machine downloads about 10 GB
+  (PyTorch, two speech models) and can take 30-60 min; it prints progress lines. Wait for it to finish (settle the
+  BGM meanwhile); never inspect or poll `runtime-cache`.
 - Read the output, not the exit code (some shells report every failure as 1). `error:` or a list of problems: the
   input broke a rule; fix what it lists and run the same command again. `runtime error:` / `media error:`: fix the
   cause it names (network, disk, a moved file) and run it again. A Python traceback is a bug in `montage`: do not retry it
@@ -69,7 +69,10 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    `bgm-assets`, then `fetch-bgm` for any shortfall.
 3. Read the whole catalog and every sheet, then `annotate --file` people, transcript fixes and the beats of every
    source, all in one file. Cut beats fine (one sentence where it stands alone) and give beats that make the same
-   point the same `topic`, so every slot of a script has stand-ins from several sources.
+   point the same `topic`, so every slot of a script has stand-ins from several sources. Every unit that `prepare`
+   or `annotate` lists as "speech times off" (`! heard` / `! sound` in the catalog) would play other words than
+   its subtitle, or cut a word off: measure its spoken span on the audio and set `times` (see
+   [workflow](../../../docs/workflow.md#catalog-prepare)).
 4. `routes` lists every clip that can be cut cleanly and every join that occurs in a route passing all machine
    checks (`reports/routes.md`; read all of it, in parts when it is long). Judge each join on its own words, write
    the ones you accept (clip to clip, or topic to topic when every pair reads) with a relation and a reason that
@@ -81,7 +84,8 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    joins or subtitle files.
 6. `package [--config]` makes the packaged montage videos and publishes them as
    `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4`. Look at the packaged sheets; adjust the config and
-   re-run when a nameplate or layout covers a face or a cue reads badly.
+   re-run when a nameplate or layout covers a face or a cue reads badly. Subtitles must never hide a person:
+   `package` moves cues off faces and small figures, but check every sheet and set a cue's `y` where it warns.
 7. Report final count and folder, videos per celebrity and why any registered celebrity has none; transcript
    inferences and their basis; weak routes by `plan_id`; BGM tracks with license and why each fits; every fallback
    default you took. B sides, end cards and naming are done next with gof-package.

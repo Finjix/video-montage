@@ -98,3 +98,14 @@ Verified on Windows x64.
   `prepare` 2.3 min); `dev/check_cached_workflow.py` passes with recognition blocked. Two runs on the same audio
   differ in a few characters and times (Gemini is not deterministic); `asr.json` keeps the first result.
 
+## 2026-12-11 back to the local Qwen3 ASR
+
+- Gemini transcription was too slow; `montage/gemini.py`, the `gemini-key` command and `lumos-api` are removed and
+  the Qwen3-ASR-1.7B / Qwen3-ForcedAligner-0.6B path is back (`requirements/asr.txt`, the model entries of
+  `assets/runtime.json`, PyTorch install on first use). `recognize` keeps the word-list shape; the stretches of every
+  source and the planned unit spans are heard with the same model in batched passes without timestamps, then the
+  words are anchored and snapped as before. Corrected text still inherits the recognized words' times (no aligner).
+- First install on the RTX 5060 (CUDA UMD 13.5): torch 2.11.0+cu128 for Python 3.14 plus qwen-asr 0.0.6 (pip moved
+  Pillow 13.0.0 to 12.3.0); the two models from the pinned manifest. A 17.8 s source: model load 13 s, `recognize`
+  20 s cold / 3 s warm, `hear_text` of a 0.75 s span 0.3 s, `hear_stretches` of its 13 stretches 0.9 s.
+- 131 regression tests pass; `runtime --feature asr` passes.

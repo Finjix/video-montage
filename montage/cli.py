@@ -53,7 +53,9 @@ def cmd_prepare(args) -> int:
     units = sum(len(s["units"]) for s in value["sources"])
     shots = sum(len(s["shots"]) for s in value["sources"])
     annotated = (job / "config/annotations.json").is_file()
-    show([f"catalog: {job / 'catalog/catalog.md'} ({len(value['sources'])} sources, {units} units, {shots} shots)",
+    untimed = [f"{s['id']} {u['id']}" for s in value["sources"] for u in s["units"] if u.get("untimed") or "heard" in u]
+    show([f"catalog: {job / 'catalog/catalog.md'} ({len(value['sources'])} sources, {units} units, {shots} shots)"]
+         + ([f"speech times off (catalog `!` lines; no cut there until times are set): {', '.join(untimed)}"] if untimed else []) + [
           f"sheets: {job / 'catalog'} (S01.jpg... per source, assets.jpg for the overlay PNGs)",
           "next: " + ("existing annotations were re-applied; routes" if annotated
                       else "read the catalog and sheets, then annotate --file <annotations.json>")])
@@ -72,7 +74,9 @@ def cmd_annotate(args) -> int:
     unbeaten = [s["id"] for s in catalog["sources"] if not s["beats"]]
     edited = sum(1 for s in catalog["sources"] for u in s["units"] if u.get("edited"))
     beats = sum(len(s["beats"]) for s in catalog["sources"])
+    untimed = [f"{s['id']} {u['id']}" for s in catalog["sources"] for u in s["units"] if u.get("untimed") or "heard" in u]
     show([f"catalog updated: {job / 'catalog/catalog.md'} ({edited} corrected units, {beats} beats)"]
+         + ([f"speech times off (catalog `!` lines; no cut there until times are set): {', '.join(untimed)}"] if untimed else [])
          + ([f"not annotated yet: {', '.join(missing)}"] if missing else [])
          + ([f"no beats yet (unusable in plans): {', '.join(unbeaten)}"] if unbeaten else [])
          + ["next: routes (clips and joins that pass the machine checks)"])
@@ -244,26 +248,11 @@ def cmd_runtime(args) -> int:
         if args.feature == "packaging":
             runtime.prefetch_animations(("bounce_up", "ice_drift", "shout_wave"))
         if args.feature == "asr":
-            from montage import gemini
-            gemini.key()
+            runtime.models()
     from montage.verify_runtime import verify
     report = verify(args.feature)
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["decision"] == "pass" else 3
-
-
-def cmd_gemini_key(args) -> int:
-    runtime.ensure("asr")
-    from montage import gemini
-    if args.forget:
-        gemini.save_key(None)
-        show("gemini key removed")
-    elif args.key:
-        gemini.save_key(args.key.strip())
-        show("gemini key stored")
-    else:
-        show("gemini key: " + ("stored" if gemini.stored_key() else "missing"))
-    return 0
 
 
 def main() -> None:
@@ -281,7 +270,7 @@ def main() -> None:
 
     command("init", cmd_init, job=False).add_argument("--work-order", type=Path, required=True, help="JSON file, or - for stdin")
     sub.choices["init"].add_argument("--job-dir", type=Path)
-    command("prepare", cmd_prepare).add_argument("--fresh", action="store_true", help="transcribe speech again with Gemini (unit IDs may change)")
+    command("prepare", cmd_prepare).add_argument("--fresh", action="store_true", help="recognize speech again (unit IDs may change)")
     command("annotate", cmd_annotate).add_argument("--file", type=Path, required=True)
     command("check", cmd_check).add_argument("--plan", type=Path, required=True)
     routes = command("routes", cmd_routes)
@@ -313,10 +302,6 @@ def main() -> None:
     inspection.add_argument("--feature", choices=("base", "media", "packaging", "asr"), default="base")
     inspection.add_argument("--install", action="store_true")
     inspection.add_argument("--job-dir", type=Path, help="ignored (the runtime is shared by every job)")
-    key = command("gemini-key", cmd_gemini_key, job=False)
-    key.add_argument("key", nargs="?", help="store the Gemini key used for speech transcription (DPAPI-encrypted, "
-                                            "shared with video-boomer); without it: show whether one is stored")
-    key.add_argument("--forget", action="store_true", help="remove the stored key")
     args = parser.parse_args()
     try:
         code = args.handler(args)

@@ -30,7 +30,7 @@ PREFERRED = ("explanation", "progression", "claim_support", "cause_effect", "pay
 TWO_SPEAKERS = {"speaker_experience", "contrast", "counterpoint", "explanation", "claim_support", "proof"}
 TOPIC = "topic:"
 OTHER_BATCH_SHARE = 1 / 3   # --avoid: share of positions a video may hold in common with one video of an earlier batch
-SHARED_TIME = .6            # a new video shows the material of another video for at most 60% of the shorter one's time
+# a new video shows the material of another video for at most batch.LIMITS["shared_time"] (60%) of the shorter one's time
 
 
 # ----------------------------------------------------------------------------------- clips
@@ -397,7 +397,7 @@ class Usage:
         return 1 if name in ("route", "spoken") else self.position_cap if name == "position" else batch.LIMITS[name]
 
     def fits(self, profile: dict, new: bool = False) -> bool:
-        """`new`: a video composed now (not kept from the plan) also keeps SHARED_TIME against every other video."""
+        """`new`: a video composed now (not kept from the plan) also keeps the shared-time limit against every other video."""
         for name, values in profile["keys"].items():
             limit = self.limit(name)
             if limit is not None and any(self.counts[name][value] + extra > limit for value, extra in Counter(values).items()):
@@ -405,7 +405,7 @@ class Usage:
         for other in self.profiles + self.others:
             if (batch.same_position_share(other["places"], profile["places"]) > other.get("share", batch.LIMITS["same_position"])
                     or batch.trigram_similarity(other["speech"], profile["speech"]) > batch.LIMITS["similarity"]
-                    or (new and batch.shared_time(other["time"], profile["time"]) > SHARED_TIME)):
+                    or (new and batch.shared_time(other["time"], profile["time"]) > batch.LIMITS["shared_time"])):
                 return False
         return True
 
@@ -428,7 +428,7 @@ def compose(walker: Walker, verify, count: int, accepted: dict, *, keep: list[li
     route through the joins can still fill, every group up to an even share first (shorter and weak videos included)
     before any group takes more. `others` are profiles of other batches' videos: a video shares at most
     OTHER_BATCH_SHARE of its positions with one of them. A new video also shows another video's material for at most
-    SHARED_TIME of the shorter one's running time (positions aside)."""
+    the shared-time limit (60%) of the shorter one's running time (positions aside)."""
     rng = random.Random(seed)
     deadline = time.monotonic() + seconds
     usage, chosen = Usage(count, others), []

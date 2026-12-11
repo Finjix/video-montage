@@ -40,7 +40,9 @@ at the artwork's height, `lower` ending above the subtitles): `upper-left`, `upp
 `lower-right`. On its side the plate stands next to the face and moves toward the frame edge only as far as it must
 to clear every face (and, where it can, the shoulders); with no face found it keeps the artwork's margin. Without a
 config entry it takes the nearest spot that leaves every face clear, the artwork's side first among equals. A face
-found on fewer than a third of the sampled frames (game art, a pattern) is ignored.
+found on fewer than a third of the sampled frames (game art, a pattern) is ignored. When every spot
+touches a face (a two-shot on a sofa, a speaker filling the frame), the plate shrinks to 85%, 70%, then 60% of
+its size until a spot is clear; with none clear even at 60%, the smallest size's least-covering spot is used.
 
 Look at the nameplate tiles (labelled with their spot, e.g. `f96 upper-right`) that open each `<plan_id>-final.jpg`. Choose another spot
 in `outputs.<plan_id>.nameplates` (`{"<person_id>": "<spot>"}`) when the plate covers the face, a hand gesture or
@@ -69,8 +71,15 @@ Validated style: white `#FFFFFF` only beside yellow emphasis in the same cue; si
 at least 0.8 s. Keep most narration static; give entrances to the opening, key selling points and emotional lines,
 never strong effects back to back.
 
-Layout: subtitles sit at `y` 0.69. In an extreme close-up (face filling the frame, mouth near that height) set the
-cue's `y` to about 0.80-0.84, under the chin and clear of the disclaimer, and confirm on the packaged sheet.
+Layout: subtitles sit at `y` 0.69, and `package` keeps every cue off the people on screen. It samples the faces on
+every 12th frame of the clean video and protects each face. For a small figure in a wide shot (face narrower than
+12% of the frame), it protects the whole body as well. For a medium shot (face 12-30% of the frame wide) it keeps
+the body below the face clear where some height allows (the waist and lap of someone seated). A cue that would cover one moves to the nearest clear height
+(downward first: 0.73, 0.77, 0.81, 0.85, then 0.65 up to 0.53, between the text pin and the disclaimer). A cue that
+covers someone at every height keeps the least-covering height and gets a warning. A cue whose `y` the config sets
+stays there. In an extreme close-up (face filling the frame, mouth near that height), set the cue's `y` to about
+0.80-0.84, under the chin and clear of the disclaimer. Check every moved or warned cue on the packaged sheet: the
+subtitle must not hide a person.
 
 ## Subtitle drafts
 

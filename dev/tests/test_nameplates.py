@@ -130,5 +130,17 @@ class PackagePlacement(unittest.TestCase):
         self.assertTrue(configured["nameplates"]["rows"][0]["configured"])
 
 
+    def test_the_plate_shrinks_when_every_full_size_spot_touches_a_face(self):
+        self.N.faces = lambda video, numbers: {n: [(260, 950, 1180, 2300)] for n in numbers}   # a two-shot
+        item, warnings = self.item(), {}
+        self.P.place_nameplates([item], self.plates, warnings)
+        row, layer = item["nameplates"]["rows"][0], item["layers"][0]
+        self.assertLess(row["scale"], 1)
+        self.assertLessEqual(row["spots"][row["auto"]]["cover"], self.N.CLEAR)
+        self.assertNotEqual(layer["path"], self.plates[WU]["path"])
+        self.assertTrue(Path(layer["path"]).is_file())
+        self.assertEqual(warnings, {})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,8 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from montage import batch, job as JOB, plan as PLAN, routes as ROUTES
 
@@ -598,26 +600,52 @@ class CameraCuts(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "needs numpy")
 class Recognition(unittest.TestCase):
-    def test_reply_words_become_ordered_source_seconds(self):
+    def test_unmatched_token_does_not_fail_recognition(self):
         from montage import asr
-        reply = {"words": [{"w": "好玩。", "s": 1.2, "e": 1.5}, {"w": "大家好，", "s": 0.1, "e": 0.6},
-                           {"w": "OK", "s": "0:01.6", "e": 1.8}, {"w": "game", "s": 1.8, "e": 2.4}, {"w": "", "s": 0, "e": 1},
-                           {"w": "坏", "s": "x", "e": 1}]}
-        words = asr.parse_words(reply, duration=2.0, origin=10.0)
-        self.assertEqual([w["word"] for w in words], ["大家好，", "好玩。", "OK", " game"])
-        self.assertEqual((words[0]["start"], words[-1]["end"]), (10.1, 12.0))
+        items = [SimpleNamespace(text="无尽", start_time=0.0, end_time=0.3), SimpleNamespace(text="冬至", start_time=0.3, end_time=0.6),
+                 SimpleNamespace(text="好玩", start_time=0.6, end_time=0.9)]
+        words = asr.attach_punctuation("无尽冬日，好玩。", items)
+        self.assertEqual("".join(w["word"] for w in words).count("好玩"), 1)
+        self.assertTrue(words[-1]["word"].endswith("。"))
 
-    def test_long_audio_splits_in_its_quietest_moment(self):
+    def test_tokens_in_another_form_keep_the_text_once(self):
+        from montage import asr
+        for text, tokens in (("OK吧。", ["ok", "吧"]), ("我２个", ["我", "2", "个"]), ("hello world", ["hello", "world"])):
+            items = [SimpleNamespace(text=t, start_time=i * .3, end_time=i * .3 + .3) for i, t in enumerate(tokens)]
+            self.assertEqual("".join(w["word"] for w in asr.attach_punctuation(text, items)), text)
+
+    def test_recognized_rows_become_words_in_source_seconds(self):
         from montage import asr
         import numpy as np
-        rate = asr.SAMPLE_RATE
-        samples = np.full(120 * rate, 0.3, np.float32)
-        samples[52 * rate:int(52.5 * rate)] = 0
-        pieces = asr.pieces(samples)
-        self.assertEqual(len(pieces), 2)
-        self.assertAlmostEqual(pieces[0][1] / rate, 52.25, delta=0.3)
-        self.assertEqual((pieces[0][0], pieces[-1][1]), (0, len(samples)))
-        self.assertEqual(asr.pieces(np.zeros(0, np.float32)), [])
+        items = [SimpleNamespace(text="大家", start_time=0.1, end_time=0.1), SimpleNamespace(text="好", start_time=0.1, end_time=0.5)]
+        row = SimpleNamespace(text="大家好。", time_stamps=SimpleNamespace(items=items))
+        calls = []
+
+        def transcribe(audios, context, stamps, batch=None):
+            calls.append((len(audios), context, stamps))
+            return [row] * len(audios)
+        with patch.object(asr, "_transcribe", side_effect=transcribe):
+            words = asr.recognize([np.zeros(16000, np.float32), np.zeros(0, np.float32)], "无尽冬日")
+        self.assertEqual(calls, [(1, "无尽冬日", True)])
+        self.assertEqual(words[1], [])
+        self.assertEqual([w["word"] for w in words[0]], ["大家", "好。"])
+        self.assertGreaterEqual(words[0][0]["end"] - words[0][0]["start"], asr.MIN_WORD_SECONDS)
+
+    def test_stretches_are_heard_in_one_batch_shortest_first(self):
+        from montage import asr
+        import numpy as np
+        seen = []
+
+        def transcribe(audios, context, stamps, batch=None):
+            seen.append(([len(a) for a in audios], stamps))
+            return [SimpleNamespace(text=f" {len(a)} ") for a in audios]
+        audio = np.ones(10 * 16000, np.float32)
+        with patch.object(asr, "_transcribe", side_effect=transcribe):
+            heard = asr.hear_stretches([audio, audio], [[(1.0, 3.0), (5.0, 5.2)], [(2.0, 3.0)]], "")
+            alone = asr.hear_text(audio, (4.0, 4.1), "")
+        self.assertEqual(seen[0], ([8000, 16000, 32000], False))      # 0.2 s padded to 0.5 s
+        self.assertEqual(heard, [[(1.0, 3.0, "32000"), (5.0, 5.2, "8000")], [(2.0, 3.0, "16000")]])
+        self.assertEqual(alone, "8000")
 
     def test_word_boundaries_snap_onto_the_pauses_in_the_audio(self):
         from montage import asr
@@ -630,7 +658,7 @@ class Recognition(unittest.TestCase):
                  {"word": "完", "start": 8.6, "end": 9.9}]
         snapped = asr.snap(words, env, -35.0, 10.0)
         self.assertEqual(snapped[0]["start"], 0.3)
-        self.assertEqual((snapped[1]["end"], snapped[2]["start"]), (3.0, 3.4))   # Gemini said 3.6-3.8
+        self.assertEqual((snapped[1]["end"], snapped[2]["start"]), (3.0, 3.4))   # recognition said 3.6-3.8
         self.assertEqual((snapped[3]["end"], snapped[4]["start"]), (7.0, 7.8))   # a wide gap that is one pause
         self.assertTrue(all(a["end"] <= b["start"] for a, b in zip(snapped, snapped[1:])))
         self.assertEqual(words[1]["end"], 3.6)                                   # the input is left alone

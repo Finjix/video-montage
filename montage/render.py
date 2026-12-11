@@ -17,7 +17,10 @@ from montage.packaging import segmentation
 WIDTH, HEIGHT, FPS = 1440, 2560, 60
 FADE = 0.005
 PREROLL = 2.0
-VERSION = 8  # bump when the render recipe changes
+VERSION = 9  # bump when the render recipe changes
+# Many sources carry a green encoder edge in their right-most 2-4 columns: crop that many and the matching height
+# (kept centred vertically) so the aspect stays 9:16 before scaling.
+EDGE = 4
 
 
 def video_seek(clip: dict) -> float:
@@ -64,7 +67,8 @@ def encode(output: dict, target: Path) -> list[float]:
         count = clip["frames"]
         native = clip["out"] - clip["in"]
         filters.append(f"[{video}:v]trim=end_frame={native},setpts=N*{clip['fps_den']}/({clip['fps_num']}*TB),fps={FPS},"
-                       f"trim=end_frame={count},setpts=N/({FPS}*TB),scale={WIDTH}:{HEIGHT}:flags=lanczos,setsar=1,"
+                       f"trim=end_frame={count},setpts=N/({FPS}*TB),crop=iw-{EDGE}:ih-2*ceil({EDGE}*ih/iw/2):0:ceil({EDGE}*ih/iw/2),"
+                       f"scale={WIDTH}:{HEIGHT}:flags=lanczos,setsar=1,"
                        f"format=yuv420p[v{index}]")
         duration = count / FPS
         filters.append(f"[{sound}:a]{audio_chain(clip, audio_seek(clip))},volume={gain:.3f}dB,"

@@ -1,5 +1,3 @@
 numpy>=2.5
 Pillow>=12.3
 opencv-python-headless>=5.0
-# Shared Lumos credential store: holds the Gemini key used for speech transcription.
-lumos-api @ git+https://github.com/Finjix/lumos-api.git
