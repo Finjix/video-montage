@@ -107,7 +107,8 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    already allowed up to the batch limits.
 6. **Every celebrity counts.** Each registered celebrity leads or joins videos when their footage allows; one with
    no video is a gap to work on, never an outcome to accept silently.
-7. **Packaging.** Every montage video carries subtitles, nameplates, one text pin, the disclaimer and BGM. Subtitles
+7. **Packaging.** Every montage video carries subtitles, nameplates, one text pin, the disclaimer and BGM. A text
+   pin's copy matches the lead's gender: no 他 / male-voiced pin (老婆问我...) for a female lead, and the reverse. Subtitles
    stay at the default height unless they would cover a face.
 8. **Output folder.** `package` publishes the montage videos as `<plan_id>.mp4` in the job's output folder; keep
    config and QA in the job directory (`temp/`) and reuse it for revisions.

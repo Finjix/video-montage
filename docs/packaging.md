@@ -29,7 +29,9 @@ it to the job's output folder. B sides, end cards and final names are added afte
 
 Exactly one text pin per video, shown for its whole length: choose pins whose copy fits the video's message (read
 them in `catalog/assets.jpg`), spread them over the batch, and check on the packaged sheet that the pin covers no
-face, subtitle or nameplate. The disclaimer covers the whole video. Overlays are the pack's transparent 9:16 PNGs;
+face, subtitle or nameplate. A pin's copy must fit who speaks: with a female lead never use a pin that says 他 or
+speaks as a man (老婆问我...), with a male lead none that says 她 or speaks as a woman (老公...); leave such pins out
+of `defaults.text_pins`. The disclaimer covers the whole video. Overlays are the pack's transparent 9:16 PNGs;
 never create or edit artwork.
 
 ## Nameplates
