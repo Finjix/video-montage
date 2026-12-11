@@ -84,9 +84,9 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    joins or subtitle files.
 6. `package [--config]` makes the packaged montage videos and publishes them as
    `<output_root>/自动化混剪_YYYYMMDD_HHMMSS/<plan_id>.mp4`. Look at the packaged sheets; adjust the config and
-   re-run when a nameplate or layout covers a face or a cue reads badly. Subtitles must never hide a person:
-   Subtitles keep the default height; `package` moves only a cue over a face. Check every sheet and set a cue's `y` only
-   where it warns (a face covered), never to clear a body or hands.
+   re-run when a nameplate or layout covers a face or a cue reads badly. Subtitles keep the default height (`y` 0.69)
+   through every video; `package` moves only a cue that would cover a face. Check every sheet and set a cue's `y` only
+   where a face is covered, never to clear a body, hands or props: a subtitle jumping between heights reads worse.
 7. Report final count and folder, videos per celebrity and why any registered celebrity has none; transcript
    inferences and their basis; weak routes by `plan_id`; BGM tracks with license and why each fits; every fallback
    default you took. B sides, end cards and naming are done next with gof-package.
@@ -106,6 +106,7 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    already allowed up to the batch limits.
 6. **Every celebrity counts.** Each registered celebrity leads or joins videos when their footage allows; one with
    no video is a gap to work on, never an outcome to accept silently.
-7. **Packaging.** Every montage video carries subtitles, nameplates, one text pin, the disclaimer and BGM.
+7. **Packaging.** Every montage video carries subtitles, nameplates, one text pin, the disclaimer and BGM. Subtitles
+   stay at the default height unless they would cover a face.
 8. **Output folder.** `package` publishes the montage videos as `<plan_id>.mp4` in the job's output folder; keep
    config and QA in the job directory (`temp/`) and reuse it for revisions.
