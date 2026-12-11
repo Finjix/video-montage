@@ -72,7 +72,8 @@ Each montage video is 17–30 s, 1440×2560, 60 fps. See [workflow](../../../doc
    point the same `topic`, so every slot of a script has stand-ins from several sources. Every unit that `prepare`
    or `annotate` lists as "speech times off" (`! heard` / `! sound` in the catalog) would play other words than
    its subtitle, or cut a word off: measure its spoken span on the audio and set `times` (see
-   [workflow](../../../docs/workflow.md#catalog-prepare)).
+   [workflow](../../../docs/workflow.md#catalog-prepare)). A stray sound between words (a grunt or "额" at a shot
+   change): measure it and set `mute` on that source, so every clip across it is silent there.
 4. `routes` lists every clip that can be cut cleanly and every join that occurs in a route passing all machine
    checks (`reports/routes.md`; read all of it, in parts when it is long). Judge each join on its own words, write
    the ones you accept (clip to clip, or topic to topic when every pair reads) with a relation and a reason that

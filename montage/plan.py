@@ -308,6 +308,8 @@ def resolve_output(output: dict, sources: dict, registered: set[str], games: lis
                 "units": [unit["id"] for unit in units], "unit_texts": [unit["text"] for unit in units],
                 "text": "".join(unit["text"] for unit in units), "in": start, "out": end,
                 "protect": [units[0]["protect"][0], units[-1]["protect"][1]],
+                "mute": [span for span in source.get("mute", [])
+                         if span[0] < units[-1]["protect"][1] and span[1] > units[0]["protect"][0]],
                 "words": [word for unit in units for word in unit["words"]],
                 "first_speaker": units[0].get("speaker"), "last_speaker": units[-1].get("speaker"),
                 "out_in": cursor, "out_out": cursor + option["total"], "frames": option["total"],

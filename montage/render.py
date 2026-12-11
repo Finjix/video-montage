@@ -43,12 +43,16 @@ def audio_chain(clip: dict, seek: float) -> str:
     start, end = clip["in"] / fps, clip["out"] / fps
     a, b = clip["protect"][0] - start, clip["protect"][1] - start
     envelope = f"clip((t-{a - FADE:.6f})/{FADE},0,1)*clip(({b + FADE:.6f}-t)/{FADE},0,1)"
+    for left, right in clip.get("mute", []):   # a stray sound between words (annotation `mute`) is silenced too
+        left, right = left - start, right - start
+        envelope += f"*(1-clip((t-{left - FADE:.6f})/{FADE},0,1)*clip(({right + FADE:.6f}-t)/{FADE},0,1))"
     return (f"atrim=start={start - seek:.9f}:end={end - seek:.9f},asetpts=PTS-STARTPTS,aresample=44100,"
             f"aformat=channel_layouts=stereo,aeval=exprs='val(ch)*({envelope})':c=same")
 
 
 def render_key(output: dict) -> str:
     return digest([VERSION, [{key: clip[key] for key in ("path", "sha256", "in", "out", "protect", "fps_num", "fps_den")}
+                             | ({"mute": clip["mute"]} if clip.get("mute") else {})
                              for clip in output["clips"]]])
 
 

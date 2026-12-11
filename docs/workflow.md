@@ -73,6 +73,7 @@ One file for all sources; re-run `annotate` with the complete file after every c
           "speaker": "person:wu-yue", "speakers": {"U07": "person:crew-1"},
           "text": {"U12": "樾哥，", "U20": "", "U31": ["第一句，", "第二句。"]},
           "times": {"U14": [22.29, 24.68]},
+          "mute": [[6.18, 6.52]],
           "exclude": ["U09"],
           "beats": [{"units": "U02-U05", "kind": "talk", "role": "hook", "gist": "asks who still fails at the cold start and promises the fix"},
                     {"units": "U06", "kind": "talk", "role": "body", "topic": "chop-trees-first", "gist": "chop trees first at the start"},
@@ -99,6 +100,10 @@ One file for all sources; re-run `annotate` with the complete file after every c
 - `times`: the spoken span of a unit measured on the audio, `[start, end]` in source seconds, for a unit the catalog
   flags with `! heard` or `! sound`. Its words are stretched onto it. A timed unit is trusted, so measure, never
   guess: the span must hold exactly the unit's words, and it may not overlap the neighbouring units.
+- `mute`: stray sounds between words (a grunt, an "额", a breath at a shot change) to silence, `[start, end]` in
+  source seconds, measured on the audio. Every clip that plays across one renders it silent; a span that overlaps a
+  word is refused (time the unit with `times` first). Then `check`, `render` and `package` again; re-check the
+  subtitle edits of the re-rendered videos.
 - `exclude`: units that must never be used, e.g. beside a transition (zoom blur, flash) a sheet shows but the
   catalog missed. `exclude` and `speakers` name units by their current IDs (a split unit is `U31.1`...).
 - `beats`: the only material a plan may use: runs of whole units with `kind`, `role` and an English `gist` of at

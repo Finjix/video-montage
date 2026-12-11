@@ -123,6 +123,17 @@ class Units(unittest.TestCase):
             with self.subTest(times=times), self.assertRaises(ValueError):
                 CATALOG.apply_times("S01", units, times, 6.0)
 
+    def test_a_muted_span_is_silenced_in_the_clip_audio(self):
+        from montage import render as RENDER
+        clip = {"in": 30, "out": 300, "fps_num": 30, "fps_den": 1, "protect": [1.2, 9.5], "mute": [[6.18, 6.52]]}
+        chain = RENDER.audio_chain(clip, 0.0)
+        self.assertIn("*(1-clip((t-5.175000)", chain)      # 6.18 s of source is 5.18 s into the clip
+        plain = {**clip, "mute": []}
+        self.assertNotIn("1-clip", RENDER.audio_chain(plain, 0.0))
+        output = lambda c: {"clips": [{"path": "a", "sha256": "s", **c}]}
+        self.assertEqual(RENDER.render_key(output(plain)), RENDER.render_key(output({k: v for k, v in plain.items() if k != "mute"})))
+        self.assertNotEqual(RENDER.render_key(output(clip)), RENDER.render_key(output(plain)))
+
     def test_heard_match(self):
         text = "开局先砍树，再升级熔炉。"
         self.assertEqual(CATALOG.heard_match(text, "开局先砍树再升级熔炉"), (1.0, 1.0))

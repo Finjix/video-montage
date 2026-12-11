@@ -604,7 +604,7 @@ def check_annotations(value: dict, state: dict) -> dict:
     if not isinstance(value, dict) or not isinstance(value.get("sources", {}), dict):
         raise ValueError("annotations need {\"sources\": {\"S01\": {...}}}")
     known = {row["id"] for row in state["sources"]}
-    allowed = {"people", "speaker", "shots", "cameras", "text", "times", "speakers", "exclude", "notes", "beats"}
+    allowed = {"people", "speaker", "shots", "cameras", "text", "times", "mute", "speakers", "exclude", "notes", "beats"}
     for sid, row in value["sources"].items():
         if sid not in known:
             raise ValueError(f"unknown source {sid}")
@@ -652,6 +652,10 @@ def check_annotations(value: dict, state: dict) -> dict:
             if not (isinstance(span, list) and len(span) == 2 and all(type(t) in (int, float) for t in span)
                     and 0 <= span[0] < span[1]):
                 raise ValueError(f"{sid} times {key}: the spoken span measured on the audio, [start, end] in source seconds")
+        if not isinstance(row.get("mute", []), list) or not all(
+                isinstance(span, list) and len(span) == 2 and all(type(t) in (int, float) for t in span) and 0 <= span[0] < span[1]
+                for span in row.get("mute", [])):
+            raise ValueError(f"{sid} mute: a list of [start, end] in source seconds (a stray sound between words to silence)")
         for key, text in row.get("text", {}).items():
             if not (isinstance(text, str) or (isinstance(text, list) and text and all(isinstance(t, str) and t.strip() for t in text))):
                 raise ValueError(f"{sid} {key}: corrected text is a string ('' deletes the unit) or a list of strings (splits it)")
@@ -755,6 +759,11 @@ def build(job: Path, state: dict) -> dict:
         # A merged detection (flash, fast motion) is no camera change: it stays an unstable edge, not a masked cut.
         units = finish_units(units, env, {**source, "cuts": cuts},
                              (series["adjacent"], series["endpoint"], series["zoom"] if "zoom" in series.files else None))
+        mute = sorted([float(a), float(b)] for a, b in note.get("mute", []))
+        for a, b in mute:
+            spoken = [w["word"] for unit in units for w in unit["words"] if w["start"] < b and w["end"] > a]
+            if spoken:
+                raise ValueError(f"{sid} mute [{a}, {b}] overlaps spoken words {''.join(spoken)}; set `times` of that unit first")
         deleted = {uid for uid, text in note.get("text", {}).items() if not "".join(text if isinstance(text, list) else [text]).strip()}
         known = {unit["id"] for unit in units} | deleted
         for field in ("exclude", "speakers"):
@@ -786,7 +795,7 @@ def build(job: Path, state: dict) -> dict:
             unit["rejected"] = rejected_hits(source, math.floor(unit["protect"][0] * fps), math.ceil(unit["protect"][1] * fps))
         catalog.append({key: source[key] for key in ("id", "path", "name", "sha256", "fps_num", "fps_den", "frames",
                                                       "duration", "width", "height", "sheet")}
-                       | {"cuts": cuts, "shots": shots, "units": units, "beats": beats,
+                       | {"cuts": cuts, "shots": shots, "units": units, "beats": beats, "mute": mute,
                           "annotated": sid in annotations["sources"]})
     hear(job, state, catalog)
     value = {"sources": catalog, "annotations_digest": digest(annotations)}
